@@ -1,0 +1,37 @@
+# One Stroke: booth run
+
+A mini game for an esports booth. Plan one line, let go, and watch a spark run it and set off all that it passes.
+One run is three fields, three lines each, with one upgrade between fields. It takes about two minutes and needs only a mouse.
+
+- **Same fields for everyone today.** The fields and the upgrade offers come from the date, so the board is fair and the queue learns by watching the player before them.
+- **Clocks keep the line moving.** 12 seconds to start each line, 8 seconds to take an upgrade. A run cannot take more than about 2.5 minutes.
+- **Clean reset.** No touch for 25 seconds during a run: the player walked away, so the start screen comes back. The score screen goes back by itself after 20 seconds.
+- **Arcade initials.** Three letters, A to Z, from an on-screen keyboard or a real one. No other personal data.
+- **Local live leaderboard, no Wi-Fi.** Open `board.html` on a second monitor, in a second window of the same browser. It updates the moment a score is saved. Scores stay in the browser on that machine. Staff can clear the day's scores from the board.
+
+## Run it
+
+Needs Node 18 or later and nothing else (no packages, no network).
+
+```bash
+node tools/serve.mjs
+```
+
+Then open http://localhost:8798/ on the game screen and http://localhost:8798/board.html on the second monitor.
+For a booth, run the browser in full-screen or kiosk mode.
+
+## Tests
+
+```bash
+node --test test/*.test.js
+```
+
+`tools/e2e.mjs` plays the booth in a real browser with Playwright: the aim clock, the walk-away reset, two full runs, the live board in a second tab, the score-screen reset, and the same field after a reload. It also saves the pictures in `media/`.
+
+## Files
+
+- `src/logic.js`: the rules of One Stroke (no drawing code).
+- `src/booth.js`: the booth rules: the day's seed, the clocks, the initials, the leaderboard order.
+- `src/game.js`: the play screen (canvas).
+- `src/app.js`: start screen → run → initials → score screen.
+- `src/board.js`: the leaderboard for the second monitor.

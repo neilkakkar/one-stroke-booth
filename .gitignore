@@ -1,0 +1,7 @@
+# Personal IDE state. The shared run configurations in .idea/runConfigurations stay in git.
+.idea/workspace.xml
+.idea/shelf/
+.idea/usage.statistics.xml
+.idea/dataSources*
+.idea/httpRequests/
+media/*.mp4

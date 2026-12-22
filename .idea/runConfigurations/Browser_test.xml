@@ -1,0 +1,8 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Browser test" type="NodeJSConfigurationType" path-to-js-file="tools/e2e.mjs" working-dir="$PROJECT_DIR$">
+    <envs>
+      <env name="PLAYWRIGHT" value="$USER_HOME$/Project/explainers/node_modules/playwright" />
+    </envs>
+    <method v="2" />
+  </configuration>
+</component>

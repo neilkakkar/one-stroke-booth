@@ -1,0 +1,5 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Booth server" type="NodeJSConfigurationType" path-to-js-file="tools/serve.mjs" application-parameters="8798" working-dir="$PROJECT_DIR$">
+    <method v="2" />
+  </configuration>
+</component>
