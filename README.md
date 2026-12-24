@@ -1,8 +1,13 @@
 # One Stroke: booth run
 
-A mini game for an esports booth. Plan one line, let go, and watch a spark run it and set off all that it passes.
+![A finger draws one line on a tall touch screen](media/kiosk-play.jpg)
+
+A mini game for an esports booth. **[Play it](https://neilkakkar.github.io/one-stroke-booth/)**, best with a finger.
+
+Made for a touch screen: draw one line with your finger, let go, and watch a spark run it and set off all that it passes.
 One run is three fields, three lines each, with one upgrade between fields. It takes about two minutes and needs a touch screen or a mouse.
 
+- **Touch from start to finish.** One finger draws the line, takes the upgrade and types the initials. A second finger or a resting palm cannot spoil a line. The game fills a tall 1080 x 1920 kiosk, and there is no zoom, long-press menu or scrolling during play. A mouse works too.
 - **Same fields for everyone today.** The fields and the upgrade offers come from the date, so the board is fair and the queue learns by watching the player before them.
 - **Clocks keep the line moving.** 12 seconds to start each line, 8 seconds to take an upgrade. A run cannot take more than about 2.5 minutes.
 - **Clean reset.** No touch for 25 seconds during a run: the player walked away, so the start screen comes back. The score screen goes back by itself after 20 seconds.
@@ -36,3 +41,7 @@ node --test test/*.test.js
 - `src/replay.js`: the attract mode: rebuilds field 1 and replays saved lines, or makes the demo of the day.
 - `src/app.js`: start screen → run → initials → score screen, and the attract mode after 15 seconds with no input.
 - `src/board.js`: the leaderboard for the second monitor.
+
+## How it was made
+
+The base game was built with Claude Code. JetBrains Junie then wrote two updates: the attract mode and the touch-screen version. `AI_SHOWCASE.md` has every prompt and result.
