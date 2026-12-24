@@ -51,9 +51,11 @@ async function playRun({ initials, pick = 0, pictures = false }) {
   const started = Date.now();
   await game.click('[data-go]');
   let pictured = new Set();
+  let fieldOne = null;
   for (;;) {
     const now = await state();
     if (!now) break;
+    if (fieldOne === null && now.level > 1 && now.fields[0] !== undefined) fieldOne = now.fields[0];
     if (now.mode === 'aim') {
       await drawGoodLine();
       if (pictures && !pictured.has(`run${now.level}`)) { pictured.add(`run${now.level}`); await wait(650); await shot(game, `play-field-${now.level}`); }
@@ -70,12 +72,22 @@ async function playRun({ initials, pick = 0, pictures = false }) {
   for (const letter of initials) await game.keyboard.press(letter);
   await game.keyboard.press('Enter');
   await game.waitForSelector('.result');
-  return { seconds, text: await game.locator('.result').innerText() };
+  return { seconds, fieldOne, text: await game.locator('.result').innerText() };
 }
 
 // 1. The start screen, empty.
 await game.waitForSelector('[data-go]');
+const attractStarted = Date.now();
 await shot(game, 'start-empty');
+await until(async () => (await state())?.mode === 'replay', 20000);
+const attractDelay = (Date.now() - attractStarted) / 1000;
+assert.ok(attractDelay > 14.5 && attractDelay < 18, `attract mode started after ${attractDelay} s`);
+console.log(`attract mode: started after ${attractDelay.toFixed(1)} s`);
+await game.mouse.click(640, 400);
+await game.waitForSelector('.start');
+await wait(100);
+assert.equal(await state(), null, 'a click exits the attract replay');
+console.log('attract mode: click returns to start');
 
 // 2. The aim clock: no touch for 12 s loses the line, by the wall clock.
 await game.click('[data-go]');
@@ -94,6 +106,13 @@ assert.equal(await game.evaluate(() => window.booth.state()), null);
 const first = await playRun({ initials: 'ACE', pictures: true });
 console.log(`run 1: ${first.seconds.toFixed(0)} s · ${first.text.split('\n')[0]}`);
 assert.ok(first.seconds < 180, `run took ${first.seconds} s`);
+const saved = await game.evaluate(() => {
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return JSON.parse(localStorage.getItem(`booth:scores:${day}`) || '[]')[0];
+});
+assert.ok(saved.lines?.length && saved.lines.every((line) => line.every((point) => Number.isInteger(point.x) && Number.isInteger(point.y))));
+console.log(`saved field 1 replay lines: ${saved.lines.length}`);
 await shot(game, 'result-first');
 await game.click('[data-next]');
 const second = await playRun({ initials: 'BOB', pick: 2 });
@@ -110,6 +129,24 @@ const back = (Date.now() - t2) / 1000;
 assert.ok(back > 16 && back < 22, `score screen held ${back} s`);
 console.log(`score screen: back to start after ${back.toFixed(1)} s`);
 await shot(game, 'start-board');
+const best = await game.evaluate(() => {
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return JSON.parse(localStorage.getItem(`booth:scores:${day}`) || '[]')[0];
+});
+const fieldOne = { ACE: first.fieldOne, BOB: second.fieldOne }[best.name];
+assert.ok(Number.isFinite(fieldOne), `best entry belongs to an unexpected player: ${best.name}`);
+await until(async () => (await state())?.mode === 'replay', 20000);
+const replayCaption = await game.locator('[data-replay-caption]').innerText();
+assert.ok(replayCaption.includes(`Today's best: ${best.name}`), replayCaption);
+assert.equal(await game.locator('.replay-prompt').innerText(), 'TOUCH TO PLAY');
+const replayFieldOne = replayCaption.match(/Replay of field 1: ([\d,]+) points/);
+assert.ok(replayFieldOne, replayCaption);
+assert.equal(Number(replayFieldOne[1].replaceAll(',', '')), fieldOne);
+console.log(`attract replay: ${best.name} field 1 · ${fieldOne} points`);
+await shot(game, 'attract');
+await game.mouse.click(640, 400);
+await game.waitForSelector('.start');
 
 // 6. Same day, same fields: a fresh page draws the same first field.
 const fieldA = await game.evaluate(async () => { document.querySelector('[data-go]').click(); await new Promise((r) => setTimeout(r, 100)); return JSON.stringify(window.booth.targets()); });

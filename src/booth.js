@@ -7,6 +7,7 @@ export const BOOTH = {
   aimSeconds: 12, // The time to start a line. At zero the line is lost: this keeps the queue moving.
   pickSeconds: 8, // The time to take an upgrade. At zero the first card is taken.
   idleSeconds: 25, // No touch for this long during a run: the player walked away, so the run ends.
+  attractSeconds: 15, // With no one at the start screen, replay the best run of the day.
   scoreSeconds: 20, // The score screen goes back to the start screen after this long.
   boardSize: 10,
 };

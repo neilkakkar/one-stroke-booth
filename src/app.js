@@ -2,10 +2,12 @@
 import { big, escape, sound, store } from './kit.js';
 import { mount } from './game.js';
 import { addScore, BOOTH, cleanInitials, dayKey, scoresKey } from './booth.js';
+import { demoLines, replayLines } from './replay.js';
 
 const app = document.getElementById('app');
 let game = null;
 let idle = 0; // The id of the clock that sends an empty machine back to the start screen.
+let rollover = 0;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 function arm(seconds, then) {
@@ -23,6 +25,8 @@ function topList(day, highlight) {
 function start() {
   game?.unmount();
   game = null;
+  clearTimeout(rollover);
+  rollover = 0;
   disarm();
   const day = dayKey();
   app.innerHTML = `<div class="screen start">
@@ -36,9 +40,31 @@ function start() {
     <p class="soft small">Every player today gets the same three fields. Watch the player before you.</p>
   </div>`;
   app.querySelector('[data-go]').addEventListener('click', () => { sound.click(); play(); });
+  arm(BOOTH.attractSeconds, attract);
+}
+
+function attract() {
+  if (!app.querySelector('.start') && !app.querySelector('.replay')) return;
+  disarm();
+  game?.unmount();
+  game = null;
+  clearTimeout(rollover);
+  const day = dayKey();
+  const best = store.get(scoresKey(day), [])[0];
+  const savedLines = Array.isArray(best?.lines) && best.lines.length ? best.lines : null;
+  const lines = savedLines ?? demoLines(day);
+  const replay = savedLines
+    ? { name: best.name, score: best.score, lines }
+    : { name: 'DEMO', score: replayLines(day, lines).total, lines, demo: true };
+  app.innerHTML = '<div class="play"></div>';
+  game = mount(app.firstElementChild, { day, replay, onDone: () => {} });
+  const midnight = new Date();
+  midnight.setHours(24, 0, 0, 50);
+  rollover = setTimeout(() => { if (app.querySelector('.replay') && dayKey() !== day) attract(); }, midnight.getTime() - Date.now());
 }
 
 function play() {
+  disarm();
   const day = dayKey();
   app.innerHTML = '<div class="play"></div>';
   const walkedAway = () => start();
@@ -46,16 +72,16 @@ function play() {
   game = mount(app.firstElementChild, {
     day,
     onActivity: () => arm(BOOTH.idleSeconds, walkedAway),
-    onDone: (total) => { setTimeout(() => initials(day, total), 700); },
+    onDone: (total, detail) => { setTimeout(() => initials(day, total, detail.lines[0]), 700); },
   });
 }
 
-function initials(day, total) {
+function initials(day, total, lines) {
   game?.unmount();
   game = null;
   let name = '';
   // A fan who leaves at this screen keeps the score, under "???".
-  arm(BOOTH.idleSeconds, () => save(day, total, '???'));
+  arm(BOOTH.idleSeconds, () => save(day, total, '???', lines));
   app.innerHTML = `<div class="screen initials">
     <p class="label">Your score</p>
     <p class="final">${big(total)}</p>
@@ -66,9 +92,9 @@ function initials(day, total) {
   </div>`;
   const slots = app.querySelector('[data-slots]');
   const show = () => { slots.innerHTML = [0, 1, 2].map((index) => `<span class="${index === name.length ? 'next' : ''}">${name[index] ?? ''}</span>`).join(''); };
-  const type = (letter) => { arm(BOOTH.idleSeconds, () => save(day, total, name || '???')); name = cleanInitials(name + letter); sound.click(); show(); };
+  const type = (letter) => { arm(BOOTH.idleSeconds, () => save(day, total, name || '???', lines)); name = cleanInitials(name + letter); sound.click(); show(); };
   const back = () => { name = name.slice(0, -1); show(); };
-  const ok = () => save(day, total, name || '???');
+  const ok = () => save(day, total, name || '???', lines);
   app.querySelectorAll('[data-key]').forEach((button) => button.addEventListener('click', () => type(button.dataset.key)));
   app.querySelector('[data-back]').addEventListener('click', back);
   app.querySelector('[data-ok]').addEventListener('click', ok);
@@ -84,10 +110,16 @@ function initials(day, total) {
 let keys = null;
 window.addEventListener('keydown', (event) => { if (app.querySelector('.initials')) keys?.(event); });
 
-function save(day, total, name) {
+function save(day, total, name, lines) {
   disarm();
-  const entry = { name, score: total, at: Date.now() };
-  const { list, rank } = addScore(store.get(scoresKey(day), []), entry);
+  const entry = { name, score: total, at: Date.now(), lines };
+  const { list: ordered, rank } = addScore(store.get(scoresKey(day), []), entry);
+  const list = ordered.map((score, index) => {
+    if (index === 0) return score;
+    const withoutLines = { ...score };
+    delete withoutLines.lines;
+    return withoutLines;
+  });
   store.set(scoresKey(day), list);
   app.innerHTML = `<div class="screen result">
     <p class="label">${escape(name)} · ${big(total)} points</p>
@@ -99,6 +131,21 @@ function save(day, total, name) {
   app.querySelector('[data-next]').addEventListener('click', start);
   arm(BOOTH.scoreSeconds, start);
 }
+
+document.addEventListener('pointerdown', (event) => {
+  if (app.querySelector('.replay')) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    start();
+  } else if (app.querySelector('.start')) arm(BOOTH.attractSeconds, attract);
+}, true);
+document.addEventListener('keydown', (event) => {
+  if (app.querySelector('.replay')) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    start();
+  } else if (app.querySelector('.start')) arm(BOOTH.attractSeconds, attract);
+}, true);
 
 start();
 // A test can read the state of the run.

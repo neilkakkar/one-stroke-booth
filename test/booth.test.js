@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { big, rng } from '../src/kit.js';
 import { baseStats, FIELD, forks, makeLevel, pathLength, quota, resolve, trimPath, UPGRADES } from '../src/logic.js';
 import { addScore, BOOTH, cleanInitials, dayKey, hash, levelRand, offersFor } from '../src/booth.js';
+import { demoLines, replayLines } from '../src/replay.js';
 
 const item = (id, kind, x, y, r = 5, value = 1) => ({ id, kind, x, y, r, value, alive: true });
 const line = (...points) => points.map(([x, y]) => ({ x, y }));
@@ -69,6 +70,40 @@ test('booth: one day gives the same fields and offers to every player; another d
   assert.deepEqual(offersFor(day, 1, []).map((up) => up.id), offersFor(day, 1, []).map((up) => up.id));
   assert.equal(offersFor(day, 1, []).length, 3);
   assert.notEqual(hash('a'), hash('b'));
+});
+
+test('booth: replaying a saved field line gives its original points', () => {
+  const day = '2026-12-08';
+  const gold = makeLevel(1, levelRand(day, 1)).find((entry) => entry.kind === 'gold');
+  const path = [{ x: Math.round(gold.x - 20), y: Math.round(gold.y) }, { x: Math.round(gold.x + 20), y: Math.round(gold.y) }];
+  const expected = resolve(makeLevel(1, levelRand(day, 1)), path, baseStats()).total;
+  const replay = replayLines(day, [path]);
+  assert.ok(expected > 0);
+  assert.equal(replay.lines[0].result.total, expected);
+  assert.equal(replay.total, expected);
+});
+
+test('booth: three saved lines replay in order on one field, removing dots between lines', () => {
+  const day = '2026-12-08';
+  const paths = [line([20, 100], [340, 100]), line([20, 260], [340, 260]), line([20, 420], [340, 420])];
+  const realItems = makeLevel(1, levelRand(day, 1));
+  const realPoints = paths.map((path) => resolve(realItems, path, baseStats()).total);
+  const replay = replayLines(day, paths);
+  assert.deepEqual(replay.lines.map(({ result }) => result.total), realPoints);
+  assert.equal(replay.total, realPoints.reduce((sum, points) => sum + points, 0));
+  assert.deepEqual(replay.items.map(({ alive }) => alive), realItems.map(({ alive }) => alive));
+});
+
+test('booth: each deterministic daily demo scores at least 15 points within the ink limit', () => {
+  for (let index = 0; index < 60; index += 1) {
+    const date = new Date(2026, 0, 1 + index);
+    const day = dayKey(date);
+    const lines = demoLines(day);
+    assert.deepEqual(lines, demoLines(day));
+    assert.ok(lines.length <= baseStats().strokes);
+    assert.ok(lines.every((path) => pathLength(path) <= baseStats().ink));
+    assert.ok(replayLines(day, lines).total >= 15, `${day} demo scored below 15`);
+  }
 });
 
 test('booth: an upgrade that can be taken once is not offered again', () => {

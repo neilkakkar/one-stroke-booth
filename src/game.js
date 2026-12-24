@@ -2,6 +2,7 @@
 import { big, escape, sound } from './kit.js';
 import { baseStats, FIELD, forks, makeLevel, pathLength, resolve, trimPath, UPGRADES } from './logic.js';
 import { BOOTH, levelRand, offersFor } from './booth.js';
+import { replayLines } from './replay.js';
 
 const COLOR = { orb: '#7dd3fc', gold: '#fbbf24', bomb: '#fb7185', mult: '#c4b5fd', skull: '#ef4444', line: '#ffffff', ink: '#38bdf8' };
 const HINTS = ['Draw one line through the dots. Let go. Watch the spark.', 'A purple ring multiplies all that the line hits after it.', 'A skull cuts your line. A bomb blast destroys skulls.'];
@@ -10,10 +11,11 @@ const HINTS = ['Draw one line through the dots. Let go. Watch the spark.', 'A pu
  * Starts one run. `onDone(total, detail)` gets the score at the end. `onActivity()` is called at each touch, for the idle clock.
  * Returns { unmount, state } — `state()` is for tests.
  */
-export function mount(root, { day, onDone, onActivity = () => {} }) {
-  root.innerHTML = `<div class="game">
+export function mount(root, { day, onDone, onActivity = () => {}, replay = null }) {
+  root.innerHTML = `<div class="game${replay ? ' replay' : ''}">
     <div class="hud"><div><span class="label">Field</span> <b data-level>1</b><span class="soft"> / ${BOOTH.levels}</span></div><div class="pips" data-strokes></div><div class="total"><span class="label">Score</span> <b data-score>0</b></div></div>
     <div class="clock"><div class="fill" data-clock></div></div>
+    <div class="replay-info" data-replay-info hidden><div class="replay-caption" data-replay-caption></div><div class="replay-prompt">Touch to play</div></div>
     <div class="stage"><canvas></canvas><div class="overlay" data-overlay hidden></div></div>
     <p class="hint" data-hint></p>
   </div>`;
@@ -28,22 +30,29 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
   let total = 0;
   let shownTotal = 0;
   let strokesLeft = 0;
-  let mode = 'aim';
+  let mode = replay ? 'replay' : 'aim';
   let path = [];
   let drawing = false;
   let run = null;
   const taken = [];
   const fieldScores = [];
+  const fieldLines = Array.from({ length: BOOTH.levels }, () => []);
+  let replayData = null;
+  let replayIndex = 0;
+  let replayTimer = 0;
   let aimLeft = BOOTH.aimSeconds;
   let aimEnds = 0; // A wall-clock deadline: slow frames on a busy booth PC must not slow the clock.
   let pickTimer = 0;
   let frame = 0;
   let alive = true;
   const fx = { particles: [], texts: [], rings: [], shake: 0 };
+  const effectSound = (name, ...args) => { if (!replay) sound[name](...args); };
+
+  if (replay) replayData = replayLines(day, replay.lines);
 
   function resize() {
     const width = Math.min(root.clientWidth - 8, 900);
-    const room = Math.max(260, window.innerHeight - 190);
+    const room = Math.max(260, window.innerHeight - (replay ? 250 : 190));
     scale = Math.min(width / FIELD.w, room / FIELD.h);
     const ratio = window.devicePixelRatio || 1;
     canvas.style.width = `${FIELD.w * scale}px`;
@@ -95,19 +104,19 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
     if (event.type === 'collect') {
       burst(item.x, item.y, COLOR[item.kind], item.kind === 'gold' ? 14 : 7);
       float(item.x, item.y - 8, `+${big(event.gain)}`, COLOR[item.kind], item.kind === 'gold' || event.gain >= 10 ? 15 : 11);
-      sound.step(event.hits);
+      effectSound('step', event.hits);
       run.total += event.gain;
     } else if (event.type === 'mult') {
       ring(item.x, item.y, 60, COLOR.mult);
       float(item.x, item.y - 14, `×${event.mult}`, COLOR.mult, 20);
-      sound.tone(660, 0.18, 'square', 0.08);
-      sound.tone(990, 0.22, 'square', 0.06, 0.07);
+      effectSound('tone', 660, 0.18, 'square', 0.08);
+      effectSound('tone', 990, 0.22, 'square', 0.06, 0.07);
       run.mult = event.mult;
     } else if (event.type === 'boom') {
       ring(item.x, item.y, event.radius, COLOR.bomb);
       burst(item.x, item.y, COLOR.bomb, 22, 150);
       fx.shake = 7;
-      sound.noise(0.3, 0.2);
+      effectSound('noise', 0.3, 0.2);
     } else if (event.type === 'crush' || event.type === 'shield') {
       burst(item.x, item.y, '#94a3b8', 10);
       if (event.type === 'shield') float(item.x, item.y - 12, 'blocked', '#94a3b8', 11);
@@ -116,7 +125,7 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
       burst(item.x, item.y, COLOR.skull, 18, 110);
       float(item.x, item.y - 14, 'line cut', COLOR.skull, 14);
       fx.shake = 9;
-      sound.lose();
+      effectSound('lose');
     }
   }
 
@@ -136,6 +145,8 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
     if (mode !== 'aim') return;
     path = trimPath(path, stats.ink);
     if (pathLength(path) < 24) { path = []; return; }
+    path = path.map((point) => ({ x: Math.round(point.x), y: Math.round(point.y) }));
+    fieldLines[level - 1].push(path.map((point) => ({ ...point })));
     mode = 'run';
     strokesLeft -= 1;
     const result = resolve(items, path, stats);
@@ -152,7 +163,7 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
     path = [];
     strokesLeft -= 1;
     float(FIELD.w / 2, FIELD.h / 2, 'too slow: line lost', COLOR.bomb, 16);
-    sound.lose();
+    effectSound('lose');
     hud();
     afterLine();
   }
@@ -161,6 +172,20 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
     const from = total;
     total += run.result.total;
     fieldScores[level - 1] += run.result.total;
+    if (replay) {
+      shownTotal = total;
+      hud();
+      path = [];
+      run = null;
+      mode = 'replay';
+      replayTimer = setTimeout(() => {
+        if (!alive) return;
+        replayIndex += 1;
+        if (replayIndex >= replayData.lines.length) resetReplay();
+        else playReplayLine();
+      }, 500);
+      return;
+    }
     const started = performance.now();
     const length = Math.min(900, 250 + run.result.total * 6);
     mode = 'tally';
@@ -186,7 +211,7 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
 
   function shop() {
     mode = 'shop';
-    sound.win();
+    effectSound('win');
     const offers = offersFor(day, level, taken);
     overlay.hidden = false;
     overlay.innerHTML = `<div class="panel"><p class="label">Field ${level} · ${big(fieldScores[level - 1])} points</p><h2>Take one</h2><div class="cards">${offers.map((upgrade) => `<button class="card-pick" data-up="${upgrade.id}"><b>${escape(upgrade.name)}</b><span>${escape(upgrade.text)}</span></button>`).join('')}</div><div class="clock"><div class="fill" data-pick-clock></div></div></div>`;
@@ -196,7 +221,7 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
       const upgrade = UPGRADES.find((item) => item.id === id);
       upgrade.apply(stats);
       taken.push(upgrade.id);
-      sound.click();
+      effectSound('click');
       level += 1;
       startLevel();
     };
@@ -212,8 +237,38 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
 
   function done() {
     mode = 'done';
-    sound.win();
-    onDone(total, { fields: [...fieldScores], upgrades: [...taken] });
+    effectSound('win');
+    onDone(total, { fields: [...fieldScores], upgrades: [...taken], lines: fieldLines.map((lines) => lines.map((line) => line.map((point) => ({ ...point })))) });
+  }
+
+  function playReplayLine() {
+    const saved = replayData.lines[replayIndex];
+    path = saved.path.map((point) => ({ ...point }));
+    strokesLeft = replayData.lines.length - replayIndex;
+    mode = 'run';
+    run = { result: saved.result, branches: [], gone: 0, next: 0, end: saved.result.stopped ?? saved.result.length, total: 0, mult: 1, speed: Math.max(400, stats.ink / 1.3) };
+    hud();
+  }
+
+  function resetReplay() {
+    replayData = replayLines(day, replay.lines);
+    items = replayData.items;
+    items.forEach((item) => { item.shown = true; });
+    stats = baseStats();
+    level = 1;
+    total = 0;
+    shownTotal = 0;
+    fieldScores[0] = 0;
+    replayIndex = 0;
+    fx.particles = [];
+    fx.texts = [];
+    fx.rings = [];
+    hud();
+    if (replayData.lines.length) playReplayLine();
+    else {
+      mode = 'replay';
+      replayTimer = setTimeout(() => { if (alive) resetReplay(); }, 1000);
+    }
   }
 
   // ---- Drawing of the field. ----
@@ -353,7 +408,7 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
   }
 
   const toField = (event) => { const box = canvas.getBoundingClientRect(); return { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale }; };
-  const down = (event) => { onActivity(); if (mode !== 'aim') return; event.preventDefault(); sound.click(); drawing = true; path = [toField(event)]; canvas.setPointerCapture?.(event.pointerId); };
+  const down = (event) => { onActivity(); if (mode !== 'aim') return; event.preventDefault(); effectSound('click'); drawing = true; path = [toField(event)]; canvas.setPointerCapture?.(event.pointerId); };
   const move = (event) => {
     if (!drawing || mode !== 'aim') return;
     onActivity();
@@ -368,10 +423,16 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
   canvas.addEventListener('pointercancel', release);
   window.addEventListener('resize', resize);
 
-  function unmount() { alive = false; cancelAnimationFrame(frame); clearInterval(pickTimer); window.removeEventListener('resize', resize); }
+  function unmount() { alive = false; cancelAnimationFrame(frame); clearInterval(pickTimer); clearTimeout(replayTimer); window.removeEventListener('resize', resize); }
 
   resize();
-  startLevel();
+  if (replay) {
+    const caption = $('replay-caption');
+    const best = replay.demo ? `DEMO · ${big(replay.score)} points` : `Today's best: ${replay.name} · ${big(replay.score)} points`;
+    caption.textContent = `${best}\nReplay of field 1: ${big(replayData.total)} points`;
+    $('replay-info').hidden = false;
+    resetReplay();
+  } else startLevel();
   frame = requestAnimationFrame(loop);
   /** For the test robot: the gold that is left, nearest first, as shares of the field. */
   function targets() {
@@ -386,5 +447,5 @@ export function mount(root, { day, onDone, onActivity = () => {} }) {
     return order.length > 1 ? order : [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.9 }];
   }
 
-  return { unmount, targets, state: () => ({ mode, level, total, strokesLeft, aimLeft, taken: [...taken] }) };
+  return { unmount, targets, state: () => ({ mode: replay ? 'replay' : mode, level, total, fields: [...fieldScores], strokesLeft, aimLeft, taken: [...taken] }) };
 }
