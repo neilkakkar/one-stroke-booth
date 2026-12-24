@@ -123,6 +123,7 @@ const saved = await game.evaluate(() => {
   return JSON.parse(localStorage.getItem(`booth:scores:${day}`) || '[]')[0];
 });
 assert.ok(saved.lines?.length && saved.lines.every((line) => line.every((point) => Number.isInteger(point.x) && Number.isInteger(point.y))));
+assert.ok(Number.isInteger(saved.spare) && saved.spare >= 0, 'saved spare lines are not a whole number');
 console.log(`saved field 1 replay lines: ${saved.lines.length}`);
 await shot(game, 'result-first');
 await game.click('[data-next]');
@@ -258,6 +259,13 @@ const touchGame = await touchContext.newPage();
 touchGame.on('pageerror', (error) => errors.push(String(error)));
 touchGame.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
 await touchGame.goto(BASE + '/');
+const touchDemo = await touchGame.evaluate(async () => {
+  const [{ demoLines }, { dayKey }, { FIELD }] = await Promise.all([import('/src/replay.js'), import('/src/booth.js'), import('/src/logic.js')]);
+  const day = dayKey();
+  return { day, field: FIELD, lines: demoLines(day) };
+});
+const touchBonusExpected = touchDemo.lines.length < 3;
+if (!touchBonusExpected) console.log(`touch run: spare-line bonus assertions skipped (${touchDemo.day} demo uses all three lines)`);
 const touchCdp = await touchContext.newCDPSession(touchGame);
 const emitTouch = (type, points = []) => touchCdp.send('Input.dispatchTouchEvent', {
   type,
@@ -334,6 +342,10 @@ async function touchLine(points) {
   }
   await emitTouch('touchEnd');
 }
+async function touchDemoLine(points) {
+  const box = await touchGame.locator('canvas').boundingBox();
+  await touchLine(points.map((point) => ({ x: box.x + point.x / touchDemo.field.w * box.width, y: box.y + point.y / touchDemo.field.h * box.height })));
+}
 
 await until(async () => (await touchState())?.mode === 'replay', 20000);
 await assertTallScreen('replay');
@@ -364,18 +376,42 @@ assert.equal((await touchState()).mode, 'aim');
 const checkedGameModes = new Set(['aim']);
 let lastGameMode = 'aim';
 const touchRunStarted = Date.now();
+let touchGoldTargets = false;
+let touchBonus = false;
+let touchBonusShop = false;
+let lastFieldOneScore = 0;
 for (;;) {
   const now = await touchState();
   if (!now) break;
+  if (now.level === 1 && now.mode !== 'bonus') lastFieldOneScore = now.fields[0] ?? 0;
   if (now.mode !== lastGameMode) {
     lastGameMode = now.mode;
     if (!checkedGameModes.has(now.mode)) { await assertTallScreen(`game ${now.mode}`); checkedGameModes.add(now.mode); }
   }
-  if (now.mode === 'aim') await touchLine(await touchTargets());
-  else if (now.mode === 'shop') await touchTap('[data-up]');
+  if (now.mode === 'bonus' && now.level === 1) {
+    if (touchBonusExpected) {
+      assert.ok(touchGoldTargets, 'window.booth.targets() did not provide the field gold');
+      assert.ok(lastFieldOneScore > 0, 'field 1 had no points before its bonus');
+      assert.equal(now.fields[0], lastFieldOneScore * 2, 'field 1 score did not double during the bonus');
+      assert.equal(await touchGame.locator('[data-hint]').innerText(), '', 'hint was not empty during the bonus');
+    }
+    touchBonus = true;
+  }
+  if (touchBonus && now.mode === 'shop') touchBonusShop = true;
+  if (now.mode === 'shop' || now.mode === 'done') assert.equal(await touchGame.locator('[data-hint]').innerText(), '', `hint was not empty in ${now.mode}`);
+  if (now.mode === 'aim') {
+    const points = await touchTargets();
+    if (now.level === 1 && !touchGoldTargets) { assert.ok(points.length >= 5, 'window.booth.targets() did not provide the field gold'); touchGoldTargets = true; }
+    if (now.level === 1) await touchDemoLine(touchDemo.lines.shift());
+    else await touchLine(points);
+  } else if (now.mode === 'shop') await touchTap('[data-up]');
   else if (now.mode === 'done') break;
   if (Date.now() - touchRunStarted > 180000) throw new Error('touch run took longer than 180 seconds');
   await wait(60);
+}
+if (touchBonusExpected) {
+  assert.ok(touchBonus, 'the touch run never showed the spare-line bonus');
+  assert.ok(touchBonusShop, 'the touch run did not continue to the upgrade after the bonus');
 }
 await touchGame.waitForSelector('.initials', { timeout: 30000 });
 await assertTallScreen('initials');

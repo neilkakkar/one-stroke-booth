@@ -1,4 +1,4 @@
-import { baseStats, FIELD, makeLevel, pathLength, resolve } from './logic.js';
+import { baseStats, FIELD, makeLevel, pathLength, resolve, spareLineBonus } from './logic.js';
 import { levelRand } from './booth.js';
 
 /** Makes a deterministic, ink-limited route through the day's gold on field 1. */
@@ -32,7 +32,7 @@ export function demoLines(day) {
 }
 
 /** Rebuilds field 1 for the day and resolves each saved line in order. */
-export function replayLines(day, lines) {
+export function replayLines(day, lines, spare = 0) {
   const items = makeLevel(1, levelRand(day, 1));
   const saved = Array.isArray(lines) ? lines : [];
   const results = [];
@@ -42,5 +42,8 @@ export function replayLines(day, lines) {
     if (path.length < 2) continue;
     results.push({ path, result: resolve(items, path, baseStats()) });
   }
-  return { items, lines: results, total: results.reduce((sum, line) => sum + line.result.total, 0) };
+  const fieldScore = results.reduce((sum, line) => sum + line.result.total, 0);
+  const unused = Number.isFinite(spare) ? Math.max(0, Math.floor(spare)) : 0;
+  const bonus = spareLineBonus(items, unused, fieldScore);
+  return { items, lines: results, total: fieldScore + bonus, bonus, spare: unused };
 }

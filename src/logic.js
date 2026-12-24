@@ -22,6 +22,10 @@ export const UPGRADES = [
 // The first two levels are easy, so that a new player sees the shop.
 export const quota = (level) => (level === 1 ? 30 : level === 2 ? 60 : Math.round(45 * 1.5 ** (level - 1)));
 
+export function spareLineBonus(items, linesLeft, fieldScore) {
+  return linesLeft > 0 && !items.some((item) => item.alive && item.kind === 'gold') ? fieldScore : 0;
+}
+
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function makeLevel(level, rand) {

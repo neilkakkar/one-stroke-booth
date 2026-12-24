@@ -1,6 +1,6 @@
 // One Stroke, booth run: three fields of the day, three lines each, one upgrade between fields. A canvas for the field, HTML for the numbers.
 import { big, escape, sound } from './kit.js';
-import { baseStats, FIELD, forks, makeLevel, pathLength, resolve, trimPath, UPGRADES } from './logic.js';
+import { baseStats, FIELD, forks, makeLevel, pathLength, resolve, spareLineBonus, trimPath, UPGRADES } from './logic.js';
 import { BOOTH, levelRand, offersFor } from './booth.js';
 import { replayLines } from './replay.js';
 
@@ -37,6 +37,7 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   let run = null;
   const taken = [];
   const fieldScores = [];
+  const fieldSpares = [];
   const fieldLines = Array.from({ length: BOOTH.levels }, () => []);
   let replayData = null;
   let replayIndex = 0;
@@ -44,12 +45,13 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   let aimLeft = BOOTH.aimSeconds;
   let aimEnds = 0; // A wall-clock deadline: slow frames on a busy booth PC must not slow the clock.
   let pickTimer = 0;
+  let bonus = null;
   let frame = 0;
   let alive = true;
   const fx = { particles: [], texts: [], rings: [], shake: 0 };
   const effectSound = (name, ...args) => { if (!replay) sound[name](...args); };
 
-  if (replay) replayData = replayLines(day, replay.lines);
+  if (replay) replayData = replayLines(day, replay.lines, replay.spare);
 
   function resize() {
     const largePortrait = window.innerWidth >= 900 && window.innerHeight > window.innerWidth;
@@ -68,7 +70,13 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     $('level').textContent = level;
     $('strokes').innerHTML = Array.from({ length: stats.strokes }, (_, index) => `<i class="${index < strokesLeft ? 'on' : ''}"></i>`).join('');
     $('score').textContent = big(shownTotal);
-    $('hint').textContent = HINTS[level - 1] ?? '';
+  }
+
+  function setHint() {
+    if (mode === 'bonus' || mode === 'shop' || mode === 'done') { $('hint').textContent = ''; return; }
+    const gold = items.filter((item) => item.alive && item.kind === 'gold').length;
+    const canSpare = level === 1 && strokesLeft < stats.strokes && strokesLeft >= 2 && gold > 0;
+    $('hint').textContent = canSpare ? `${gold} gold left. Finish with a line to spare: field ×2` : HINTS[level - 1] ?? '';
   }
 
   function startLevel() {
@@ -87,6 +95,7 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     path = [];
     aimLeft = BOOTH.aimSeconds;
     aimEnds = performance.now() + BOOTH.aimSeconds * 1000;
+    setHint();
   }
 
   // ---- Effects. ----
@@ -196,12 +205,9 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
       path = [];
       run = null;
       mode = 'replay';
-      replayTimer = setTimeout(() => {
-        if (!alive) return;
-        replayIndex += 1;
-        if (replayIndex >= replayData.lines.length) resetReplay();
-        else playReplayLine();
-      }, 500);
+      replayIndex += 1;
+      if (replayIndex >= replayData.lines.length && replayData.bonus > 0) startBonus(replayData.bonus, replayData.spare, true);
+      else replayTimer = setTimeout(() => { if (alive) replayIndex >= replayData.lines.length ? resetReplay() : playReplayLine(); }, 500);
       return;
     }
     const started = performance.now();
@@ -220,16 +226,43 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     tick();
   }
 
-  function afterLine() {
-    const left = items.some((item) => item.alive && (item.kind === 'orb' || item.kind === 'gold'));
-    if (strokesLeft > 0 && left) { newAim(); return; }
-    if (level >= BOOTH.levels) { done(); return; }
-    shop();
+  function startBonus(points, spare, replaying = false) {
+    const from = shownTotal;
+    const fromField = fieldScores[level - 1];
+    total += points;
+    fieldScores[level - 1] += points;
+    shownTotal = from;
+    strokesLeft = spare;
+    bonus = { started: performance.now(), countDuration: 900, duration: 1700, from, to: total, fromField, toField: fieldScores[level - 1], spare, replaying };
+    mode = 'bonus';
+    setHint();
+    fx.texts = [];
+    fx.rings = [];
+    burst(FIELD.w / 2, FIELD.h / 2, COLOR.gold, 90, 420);
+    ring(FIELD.w / 2, FIELD.h / 2, 170, COLOR.gold);
+    effectSound('tone', 520, 0.22, 'sine', 0.08);
+    effectSound('tone', 780, 0.3, 'sine', 0.07, 0.16);
+    hud();
   }
 
-  function shop() {
+  function afterLine() {
+    const points = spareLineBonus(items, strokesLeft, fieldScores[level - 1]);
+    if (points > 0) { startBonus(points, strokesLeft); return; }
+    advanceAfterLine();
+  }
+
+  function advanceAfterLine(skipWin = false, fieldEnded = false) {
+    const left = items.some((item) => item.alive && (item.kind === 'orb' || item.kind === 'gold'));
+    if (strokesLeft > 0 && left && !fieldEnded) { newAim(); return; }
+    if (level === 1) fieldSpares[0] = strokesLeft;
+    if (level >= BOOTH.levels) { done(skipWin); return; }
+    shop(skipWin);
+  }
+
+  function shop(skipWin = false) {
     mode = 'shop';
-    effectSound('win');
+    setHint();
+    if (!skipWin) effectSound('win');
     const offers = offersFor(day, level, taken);
     overlay.hidden = false;
     overlay.innerHTML = `<div class="panel"><p class="label">Field ${level} · ${big(fieldScores[level - 1])} points</p><h2>Take one</h2><div class="cards">${offers.map((upgrade) => `<button class="card-pick" data-up="${upgrade.id}"><b>${escape(upgrade.name)}</b><span>${escape(upgrade.text)}</span></button>`).join('')}</div><div class="clock"><div class="fill" data-pick-clock></div></div></div>`;
@@ -253,34 +286,39 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     }, 100);
   }
 
-  function done() {
+  function done(skipWin = false) {
     mode = 'done';
-    effectSound('win');
-    onDone(total, { fields: [...fieldScores], upgrades: [...taken], lines: fieldLines.map((lines) => lines.map((line) => line.map((point) => ({ ...point })))) });
+    setHint();
+    if (!skipWin) effectSound('win');
+    onDone(total, { fields: [...fieldScores], upgrades: [...taken], spare: fieldSpares[0] ?? 0, lines: fieldLines.map((lines) => lines.map((line) => line.map((point) => ({ ...point })))) });
   }
 
   function playReplayLine() {
     const saved = replayData.lines[replayIndex];
     path = saved.path.map((point) => ({ ...point }));
-    strokesLeft = replayData.lines.length - replayIndex;
+    strokesLeft = Math.min(stats.strokes, replayData.lines.length - replayIndex + replayData.spare);
     mode = 'run';
     run = { result: saved.result, branches: [], gone: 0, next: 0, end: saved.result.stopped ?? saved.result.length, total: 0, mult: 1, speed: Math.max(400, stats.ink / 1.3) };
     hud();
   }
 
   function resetReplay() {
-    replayData = replayLines(day, replay.lines);
+    replayData = replayLines(day, replay.lines, replay.spare);
     items = replayData.items;
     items.forEach((item) => { item.shown = true; });
     stats = baseStats();
     level = 1;
     total = 0;
     shownTotal = 0;
+    strokesLeft = stats.strokes;
     fieldScores[0] = 0;
+    fieldSpares[0] = 0;
     replayIndex = 0;
+    bonus = null;
     fx.particles = [];
     fx.texts = [];
     fx.rings = [];
+    setHint();
     hud();
     if (replayData.lines.length) playReplayLine();
     else {
@@ -365,6 +403,22 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
       while (run.next < events.length && events[run.next].at <= run.gone + 0.01) { fire(events[run.next]); run.next += 1; }
       if (run.gone >= run.end && run.next >= events.length) finishRun();
     }
+    if (mode === 'bonus' && bonus) {
+      const elapsed = now - bonus.started;
+      const share = Math.min(1, elapsed / bonus.countDuration);
+      shownTotal = Math.round(bonus.from + (bonus.to - bonus.from) * share);
+      hud();
+      if (elapsed >= bonus.duration) {
+        const replaying = bonus.replaying;
+        bonus = null;
+        shownTotal = total;
+        hud();
+        if (replaying) {
+          mode = 'replay';
+          replayTimer = setTimeout(() => { if (alive) resetReplay(); }, 500);
+        } else advanceAfterLine(true, true);
+      }
+    }
 
     ctx.save();
     ctx.fillStyle = '#0d1120';
@@ -402,6 +456,7 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
       }
     }
 
+    if (mode === 'bonus') { ctx.fillStyle = 'rgba(0,0,0,.88)'; ctx.fillRect(0, 0, FIELD.w, FIELD.h); }
     for (const item of fx.rings) { item.life -= step; item.r += (item.max - item.r) * Math.min(1, step * 12); ctx.globalAlpha = Math.max(0, item.life / 0.45); ctx.strokeStyle = item.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(item.x, item.y, item.r, 0, Math.PI * 2); ctx.stroke(); }
     for (const item of fx.particles) { item.life -= step; item.x += item.vx * step; item.y += item.vy * step; item.vx *= 0.94; item.vy *= 0.94; ctx.globalAlpha = Math.max(0, item.life * 2); ctx.fillStyle = item.color; ctx.fillRect(item.x - item.size / 2, item.y - item.size / 2, item.size, item.size); }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -410,6 +465,16 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     fx.rings = fx.rings.filter((item) => item.life > 0);
     fx.particles = fx.particles.filter((item) => item.life > 0);
     fx.texts = fx.texts.filter((item) => item.life > 0);
+
+    if (mode === 'bonus' && bonus) {
+      const share = Math.min(1, (now - bonus.started) / bonus.countDuration);
+      const fieldScore = Math.round(bonus.fromField + (bonus.toField - bonus.fromField) * share);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 5; ctx.strokeStyle = '#0d1120';
+      ctx.font = '900 34px system-ui'; ctx.strokeText('ALL GOLD!', FIELD.w / 2, 190); ctx.fillStyle = COLOR.gold; ctx.fillText('ALL GOLD!', FIELD.w / 2, 190);
+      ctx.font = '800 20px system-ui'; ctx.strokeText(`${bonus.spare} ${bonus.spare === 1 ? 'line' : 'lines'} to spare`, FIELD.w / 2, 238); ctx.fillStyle = '#fff'; ctx.fillText(`${bonus.spare} ${bonus.spare === 1 ? 'line' : 'lines'} to spare`, FIELD.w / 2, 238);
+      ctx.font = '900 32px system-ui'; ctx.strokeText('FIELD ×2', FIELD.w / 2, 294); ctx.fillStyle = COLOR.gold; ctx.fillText('FIELD ×2', FIELD.w / 2, 294);
+      ctx.font = '800 28px system-ui'; ctx.strokeText(big(fieldScore), FIELD.w / 2, 342); ctx.fillStyle = '#fff'; ctx.fillText(big(fieldScore), FIELD.w / 2, 342);
+    }
 
     // The ink that is left, and the total of the line that runs.
     if (mode === 'aim') {

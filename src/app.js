@@ -2,6 +2,7 @@
 import { big, escape, sound, store } from './kit.js';
 import { mount } from './game.js';
 import { addScore, BOOTH, cleanInitials, dayKey, scoresKey } from './booth.js';
+import { baseStats } from './logic.js';
 import { demoLines, replayLines } from './replay.js';
 
 const app = document.getElementById('app');
@@ -34,7 +35,7 @@ function start() {
     <p class="label">Booth run · ${BOOTH.levels} fields · about 2 minutes</p>
     <h1>One Stroke</h1>
     <p class="lede">Plan one line. Let go. A spark runs it and sets off all that it passes.</p>
-    <div class="how"><div><b>1</b>Draw by finger or mouse</div><div><b>2</b>Purple rings multiply</div><div><b>3</b>Skulls cut the line</div></div>
+    <div class="how"><div><b>1</b>Draw by finger or mouse</div><div><b>2</b>Skulls cut the line</div><div><b>3</b>Clear gold early: ×2</div></div>
     <button class="primary huge" data-go>Play</button>
     <h2>Today's best</h2>
     ${topList(day)}
@@ -54,9 +55,10 @@ function attract() {
   const best = store.get(scoresKey(day), [])[0];
   const savedLines = Array.isArray(best?.lines) && best.lines.length ? best.lines : null;
   const lines = savedLines ?? demoLines(day);
+  const spare = savedLines ? best.spare ?? 0 : Math.max(0, baseStats().strokes - lines.length);
   const replay = savedLines
-    ? { name: best.name, score: best.score, lines }
-    : { name: 'DEMO', score: replayLines(day, lines).total, lines, demo: true };
+    ? { name: best.name, score: best.score, lines, spare }
+    : { name: 'DEMO', score: replayLines(day, lines, spare).total, lines, spare, demo: true };
   app.innerHTML = '<div class="play"></div>';
   game = mount(app.firstElementChild, { day, replay, onDone: () => {} });
   const midnight = new Date();
@@ -73,16 +75,16 @@ function play() {
   game = mount(app.firstElementChild, {
     day,
     onActivity: () => arm(BOOTH.idleSeconds, walkedAway),
-    onDone: (total, detail) => { setTimeout(() => initials(day, total, detail.lines[0]), 700); },
+    onDone: (total, detail) => { setTimeout(() => initials(day, total, detail.lines[0], detail.spare), 700); },
   });
 }
 
-function initials(day, total, lines) {
+function initials(day, total, lines, spare) {
   game?.unmount();
   game = null;
   let name = '';
   // A fan who leaves at this screen keeps the score, under "???".
-  arm(BOOTH.idleSeconds, () => save(day, total, '???', lines));
+  arm(BOOTH.idleSeconds, () => save(day, total, '???', lines, spare));
   app.innerHTML = `<div class="screen initials">
     <p class="label">Your score</p>
     <p class="final">${big(total)}</p>
@@ -93,9 +95,9 @@ function initials(day, total, lines) {
   </div>`;
   const slots = app.querySelector('[data-slots]');
   const show = () => { slots.innerHTML = [0, 1, 2].map((index) => `<span class="${index === name.length ? 'next' : ''}">${name[index] ?? ''}</span>`).join(''); };
-  const type = (letter) => { arm(BOOTH.idleSeconds, () => save(day, total, name || '???', lines)); name = cleanInitials(name + letter); sound.click(); show(); };
+  const type = (letter) => { arm(BOOTH.idleSeconds, () => save(day, total, name || '???', lines, spare)); name = cleanInitials(name + letter); sound.click(); show(); };
   const back = () => { name = name.slice(0, -1); show(); };
-  const ok = () => save(day, total, name || '???', lines);
+  const ok = () => save(day, total, name || '???', lines, spare);
   app.querySelectorAll('[data-key]').forEach((button) => button.addEventListener('click', () => type(button.dataset.key)));
   app.querySelector('[data-back]').addEventListener('click', back);
   app.querySelector('[data-ok]').addEventListener('click', ok);
@@ -111,14 +113,15 @@ function initials(day, total, lines) {
 let keys = null;
 window.addEventListener('keydown', (event) => { if (app.querySelector('.initials')) keys?.(event); });
 
-function save(day, total, name, lines) {
+function save(day, total, name, lines, spare) {
   disarm();
-  const entry = { name, score: total, at: Date.now(), lines };
+  const entry = { name, score: total, at: Date.now(), lines, spare: Math.max(0, Math.floor(spare ?? 0)) };
   const { list: ordered, rank } = addScore(store.get(scoresKey(day), []), entry);
   const list = ordered.map((score, index) => {
     if (index === 0) return score;
     const withoutLines = { ...score };
     delete withoutLines.lines;
+    delete withoutLines.spare;
     return withoutLines;
   });
   store.set(scoresKey(day), list);

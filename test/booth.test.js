@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { big, rng } from '../src/kit.js';
-import { baseStats, FIELD, forks, makeLevel, pathLength, quota, resolve, trimPath, UPGRADES } from '../src/logic.js';
+import { baseStats, FIELD, forks, makeLevel, pathLength, quota, resolve, spareLineBonus, trimPath, UPGRADES } from '../src/logic.js';
 import { addScore, BOOTH, cleanInitials, dayKey, hash, levelRand, offersFor } from '../src/booth.js';
 import { demoLines, replayLines } from '../src/replay.js';
 
@@ -52,6 +52,24 @@ test('one stroke: a skull ends the line, a shield blocks one skull, and a bomb d
   assert.deepEqual([bombed.total, bombed.stopped, bombed.events.map((event) => event.type).join()], [2, null, 'boom,crush,collect,collect']);
 });
 
+test('one stroke: spare lines double a cleared field once, even with dots left', () => {
+  const items = [item(0, 'gold', 20, 100), item(1, 'orb', 80, 100)];
+  items[0].alive = false;
+  assert.equal(spareLineBonus(items, 1, 25), 25);
+  assert.equal(spareLineBonus(items, 2, 25), 25);
+  assert.equal(spareLineBonus(items, 0, 25), 0);
+  items[0].alive = true;
+  assert.equal(spareLineBonus(items, 2, 25), 0);
+});
+
+test('one stroke: a Fourth Line upgrade can leave a spare line', () => {
+  const stats = baseStats();
+  UPGRADES.find((upgrade) => upgrade.id === 'stroke').apply(stats);
+  const gold = item(0, 'gold', 20, 100);
+  gold.alive = false;
+  assert.equal(spareLineBonus([gold], stats.strokes - 3, 40), 40);
+});
+
 test('one stroke: the fork adds three short lines, and each upgrade changes a number', () => {
   assert.equal(forks(line([0, 0], [100, 0]), baseStats()).length, 0);
   const branches = forks(line([0, 0], [100, 0]), { ...baseStats(), fork: 1 });
@@ -83,6 +101,19 @@ test('booth: replaying a saved field line gives its original points', () => {
   assert.equal(replay.total, expected);
 });
 
+test('booth: replay includes a spare-line bonus and old entries get no bonus', () => {
+  const day = '2026-12-08';
+  const lines = demoLines(day);
+  const regular = replayLines(day, lines);
+  const spare = baseStats().strokes - lines.length;
+  const expectedBonus = spareLineBonus(regular.items, spare, regular.total);
+  const replay = replayLines(day, lines, spare);
+  assert.equal(replay.bonus, expectedBonus);
+  assert.equal(replay.total, regular.total + expectedBonus);
+  assert.equal(replayLines(day, lines).total, regular.total);
+  assert.equal(replayLines(day, lines).bonus, 0);
+});
+
 test('booth: three saved lines replay in order on one field, removing dots between lines', () => {
   const day = '2026-12-08';
   const paths = [line([20, 100], [340, 100]), line([20, 260], [340, 260]), line([20, 420], [340, 420])];
@@ -102,7 +133,14 @@ test('booth: each deterministic daily demo scores at least 15 points within the 
     assert.deepEqual(lines, demoLines(day));
     assert.ok(lines.length <= baseStats().strokes);
     assert.ok(lines.every((path) => pathLength(path) <= baseStats().ink));
-    assert.ok(replayLines(day, lines).total >= 15, `${day} demo scored below 15`);
+    const spare = baseStats().strokes - lines.length;
+    const replay = replayLines(day, lines, spare);
+    const items = makeLevel(1, levelRand(day, 1));
+    let lastGold = -1;
+    lines.forEach((path, lineIndex) => { resolve(items, path, baseStats()); if (!items.some((entry) => entry.alive && entry.kind === 'gold')) lastGold = lineIndex; });
+    assert.equal(lastGold, lines.length - 1, `${day} demo had a line after its last gold`);
+    assert.equal(replay.items.some((entry) => entry.alive && entry.kind === 'gold'), false, `${day} demo left gold behind`);
+    assert.ok(replay.total >= 15, `${day} demo scored below 15`);
   }
 });
 

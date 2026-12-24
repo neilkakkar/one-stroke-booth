@@ -297,3 +297,102 @@ no page errors
 
 Control: the new check, run on the code from before run 8, fails. More checks, not part of the repo: a tap that ends the replay at the place of the Play button, at three sizes, held for 700 ms,
 followed by a second tap after 60 ms, cancelled, and with a second finger; and the same with a mouse and a key. Each time the start screen stays, and the next tap or click on Play starts the run.
+
+# Third update: a bonus for a spare line (24 December 2026)
+
+Some fields do not need all three lines. A player who needs fewer lines should get a bonus, not a penalty. Same tool, model and method. Junie wrote the code in two runs.
+
+## What the update does
+
+- A field ends at once when all its gold is gone and at least one line is left. The score of that field is doubled, once. Small dots that are left do not matter.
+- The moment lasts 1.7 seconds: "ALL GOLD!", "1 line to spare", "FIELD ×2", and the score counts up.
+- After the first line of field 1, the hint says how many gold dots are left and what a spare line gives. The third card on the start screen says "Clear gold early: ×2".
+- The replay on the start screen shows the same bonus and the same points as the run. A line lost to the clock is not spare.
+
+## Run 11: 14:32:33 to 14:37:41 UK (5 min 8 s)
+
+Prompt:
+
+> Add a "spare line" bonus to the game. Read README.md, src/logic.js, src/game.js, src/replay.js, src/app.js, tools/e2e.mjs and test/booth.test.js first. No packages, plain JavaScript, match the style of the code, comments of one line at most.
+>
+> THE RULE
+> After a line ends, if no gold is alive on the field and at least one line is unused, the field ends at once and the score of that field is doubled, once (also with two or more unused lines). Small blue dots that are left do not matter. If gold is left, or no line is unused, there is no bonus. A line lost to the aim clock is used, not spare.
+> 1. src/logic.js: add a pure function spareLineBonus(items, linesLeft, fieldScore) that returns the extra points, or 0. Do not change any other rule there.
+> 2. src/game.js: afterLine() uses it. Add the bonus to total and to fieldScores[level - 1] once, so that the upgrade panel's label shows the doubled field score. Then go on to the upgrade, or to done() on the last field. Aiming must not be possible during the bonus moment.
+>
+> THE MOMENT (new mode 'bonus', about 1.5 s)
+> Draw it on the canvas over a dimmed field, large enough to read from behind the player: "ALL GOLD!", then "1 line to spare" (or "2 lines to spare"), then "FIELD ×2" with the field score counting up from the old value to the doubled value. The HUD score counts up at the same time. Add a gold particle burst, a ring and a short rising sound made with sound.tone through effectSound; do not play the 'win' sound a second time straight after it. The field is 360 x 520 units: all text must fit in that width at 390x844, 1920x1080 and 1080x1920, and must not overlap the running points of the line or old floating texts. Unmount during the moment must leave no timer that acts later.
+>
+> THE GOAL MUST BE KNOWN BEFORE
+> 3. In field 1, when a new aim starts after at least one line, the hint says for example "3 gold left. Finish with a line to spare: field ×2", with the real count. Show it only while the bonus is still possible: at least two lines are left and gold is left. With one line left, show the normal hint. Do not change the hint while a line runs. It must stay on one line at 1080x1920.
+> 4. Start screen in src/app.js: the three cards become "Draw by finger or mouse", "Skulls cut the line", "Clear gold early: ×2". (The purple ring stays explained by the hint of field 2.) Each card stays on one line at 1920x1080.
+>
+> THE REPLAY MUST GIVE THE SAME NUMBER
+> 5. A line lost to the clock is not in the saved lines, so the replay cannot count unused lines from them. Pass the number of unused lines at the end of field 1 in the detail of onDone, and save it in the score entry as spare (a whole number). Give replayLines(day, lines, spare = 0) the third parameter: it returns bonus, and total with the bonus included. An entry that was saved before this change has no spare: it gets no bonus and shows the old, correct number. Like lines, keep spare only on the top entry.
+> 6. The demo ends like a real field: no demo line after the one that takes the last gold, and spare is the number of lines not used. The demo's points come from the same function.
+> 7. The attract replay shows the same bonus moment, with no sound, when bonus is more than 0, then starts again. Its pips count the spare lines as unused.
+>
+> TESTS
+> 8. test/booth.test.js: gold gone with one spare line; with two; with a spare line from the Fourth Line upgrade; gold gone on the last line; gold left; dots left but gold gone; a replay with spare gives the same total as the run, a replay without spare gives no bonus; the demo.
+> 9. tools/e2e.mjs: keep every check that is there now (adapt helpers to the new mode 'bonus'). Add: in a touch run at 1080x1920 the bonus really happens (window.booth.targets() gives the gold), state().mode becomes 'bonus', the field score doubles, the next screen follows, and no layout check breaks. If the saved field 1 has a bonus, the replay caption shows the same field 1 points as the run.
+> 10. README.md: one line on the bonus in the list.
+>
+> Edit only: src/logic.js, src/game.js, src/replay.js, src/app.js, test/booth.test.js, tools/e2e.mjs, README.md. Do not run tools/e2e.mjs and do not start a server or a browser. When you finish, run: node --check src/game.js && node --check src/app.js && node --check src/replay.js && node --check tools/e2e.mjs && node --test test/*.test.js
+
+Junie changed all seven files. 18 unit tests passed. In a real browser the rule and the totals were correct at three sizes, but four faults were found: the final number had no time
+on screen, the hint still said "3 gold left" when no gold was left, the gold burst was small, and Junie's new browser check failed because its line did not always clear the gold of field 1.
+
+## Run 12: 14:41:24 to 14:43:26 UK (2 min 2 s)
+
+Prompt:
+
+> Fix four faults in the spare-line bonus. I played it in a real browser. The rule and the totals are correct: do not change them. Read src/game.js (startBonus, the 'bonus' parts of the frame loop, setHint) and the touch run in tools/e2e.mjs first. Plain JavaScript, no packages, match the style, comments of one line at most.
+>
+> 1. The final number has no time on screen: the count takes the full 1500 ms and the upgrade panel opens at once. Finish the count (field score and total) after 900 ms, then hold the final numbers until 1700 ms. The moment is 1700 ms in all, in the run and in the replay.
+> 2. The hint below the field still says "3 gold left..." during the bonus, when no gold is left, and stays under the upgrade panel. Call setHint so that during the bonus, the upgrade panel and the end of the run the hint is empty. Keep the height of the hint line, so that the layout does not move.
+> 3. The gold burst is small and hides behind the text, and an old purple "x2" ring shows beside "FIELD x2". Make the dark cover 0.88, and make the burst fill the field: about 90 gold particles, faster (about 420), from the centre. The text stays on top and readable.
+> 4. tools/e2e.mjs, touch run: the test failed with "the touch run never showed the spare-line bonus", because the generic target line does not always clear the gold of field 1 with a line to spare. In field 1 of the touch run only, draw the lines of demoLines(day) from src/replay.js by touch (import the module inside the page with page.evaluate, and use the page's own day). They clear all gold with a line to spare on this day. If demoLines(day) uses all three lines on a day, skip the bonus assertions for that day and print that they were skipped. Fields 2 and 3 keep the generic line. Also assert that the hint is empty during the bonus.
+>
+> Run node --check on each changed file and node --test test/*.test.js. Do not run the e2e test and do not start a server or a browser: I do that.
+
+Junie changed `src/game.js` and `tools/e2e.mjs`.
+
+## Final tests (by Claude, after run 12)
+
+`node --test test/*.test.js`: 18 tests, 18 pass, 0 fail.
+
+`node tools/e2e.mjs`:
+
+```
+attract mode: started after 14.8 s
+attract mode: click returns to start
+aim clock: 12.1 s
+walked away: back to the start screen 25.4 s after the last touch
+run 1: 20 s · ACE · 567 POINTS
+saved field 1 replay lines: 3
+run 2: 19 s · BOB · 439 POINTS
+board: 1 ACE 567 | 2 BOB 439
+score screen: back to start after 19.4 s
+attract replay: ACE field 1 · 71 points
+same field after a reload: yes
+390 x 844 touch swipe: start screen scrolls
+390 x 844 touch swipe: canvas does not scroll during play
+attract mode: replay-ending touch does not start a run; next touch starts
+touch layout replay: 1872px high, no scroll
+touch layout start with nine scores: 1872px high, no scroll
+touch layout game aim: 1872px high, no scroll
+touch layout game run: 1872px high, no scroll
+touch layout game tally: 1872px high, no scroll
+touch layout game bonus: 1872px high, no scroll
+touch layout game shop: 1872px high, no scroll
+touch layout game done: 1872px high, no scroll
+touch layout initials: 1872px high, no scroll
+touch layout result with ten scores: 1872px high, no scroll
+touch-only full run and initials saved in 17.5 s
+touch layout start with ten scores: 1872px high, no scroll
+no page errors
+```
+
+More checks in a real browser, not part of the repo: the bonus at 1080 x 1920, 1920 x 1080 and 390 x 844 (field score 44, then 88, held for 0.8 s, then the upgrade); a saved run
+with a spare line replays with the same 88 points; with one line lost to the clock and the gold cleared by the last line there is no bonus, in the run and in the replay; a score
+saved before this update replays with its old number; the demo clears all gold with a line to spare on each of 60 days.
