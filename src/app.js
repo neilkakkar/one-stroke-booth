@@ -8,6 +8,7 @@ const app = document.getElementById('app');
 let game = null;
 let idle = 0; // The id of the clock that sends an empty machine back to the start screen.
 let rollover = 0;
+let suppressReplayClick = false;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 function arm(seconds, then) {
@@ -132,14 +133,23 @@ function save(day, total, name, lines) {
   arm(BOOTH.scoreSeconds, start);
 }
 
+document.addEventListener('click', (event) => {
+  if (!suppressReplayClick) return;
+  suppressReplayClick = false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
 document.addEventListener('pointerdown', (event) => {
+  suppressReplayClick = false;
   if (app.querySelector('.replay')) {
     event.preventDefault();
     event.stopImmediatePropagation();
+    suppressReplayClick = event.pointerType !== 'mouse';
     start();
   } else if (app.querySelector('.start')) arm(BOOTH.attractSeconds, attract);
 }, true);
 document.addEventListener('keydown', (event) => {
+  suppressReplayClick = false;
   if (app.querySelector('.replay')) {
     event.preventDefault();
     event.stopImmediatePropagation();

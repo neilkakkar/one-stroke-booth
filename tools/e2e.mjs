@@ -219,6 +219,33 @@ assert.equal(await smallTouchGame.locator('.game').evaluate((game) => getCompute
 console.log('390 x 844 touch swipe: canvas does not scroll during play');
 await smallTouchContext.close();
 
+const replayTouchContext = await browser.newContext({ viewport: { width: 1080, height: 1920 }, hasTouch: true });
+const replayTouchGame = await replayTouchContext.newPage();
+replayTouchGame.on('pageerror', (error) => errors.push(String(error)));
+replayTouchGame.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+await replayTouchGame.goto(BASE + '/');
+await replayTouchGame.waitForSelector('.start');
+const replayPlayBox = await replayTouchGame.locator('[data-go]').boundingBox();
+assert.ok(replayPlayBox, 'start screen Play button is visible');
+const replayPlayPoint = { x: replayPlayBox.x + replayPlayBox.width / 2, y: replayPlayBox.y + replayPlayBox.height / 2 };
+const replayTouchCdp = await replayTouchContext.newCDPSession(replayTouchGame);
+let replayTouchId = 1;
+async function replayTouchTap() {
+  const id = replayTouchId++;
+  const point = { id, ...replayPlayPoint, radiusX: 2, radiusY: 2, force: 1 };
+  await replayTouchCdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await replayTouchCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+await until(async () => (await replayTouchGame.evaluate(() => window.booth.state()))?.mode === 'replay', 20000);
+await replayTouchTap();
+await wait(300);
+assert.equal(await replayTouchGame.locator('.start').isVisible(), true, 'the replay-ending touch leaves the start screen shown');
+assert.equal(await replayTouchGame.evaluate(() => window.booth.state()), null, 'the touch that ends the attract replay must not start a run');
+await replayTouchTap();
+await until(async () => (await replayTouchGame.evaluate(() => window.booth.state()))?.mode === 'aim');
+console.log('attract mode: replay-ending touch does not start a run; next touch starts');
+await replayTouchContext.close();
+
 // 7. A tall touch screen: replay, game, upgrades, initials, and ten leaderboard rows all fit without scrolling.
 const touchContext = await browser.newContext({ viewport: { width: 1080, height: 1920 }, hasTouch: true });
 await touchContext.addInitScript(() => {
