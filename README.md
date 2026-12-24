@@ -45,4 +45,4 @@ node --test test/*.test.js
 
 ## How it was made
 
-The base game was built with Claude Code. JetBrains Junie then wrote two updates: the attract mode and the touch-screen version. `AI_SHOWCASE.md` has every prompt and result.
+The base game was built with Claude Code. JetBrains Junie then wrote three updates: the attract mode, the touch-screen version and the bonus for a spare line. `AI_SHOWCASE.md` has every prompt and result.

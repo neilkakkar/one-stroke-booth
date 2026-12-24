@@ -4,14 +4,14 @@ These notes record each run: the prompt as it was sent, what Junie changed, and 
 The prompts name `JETBRAINS.md`: that was a planning file, which is not in this repository.
 
 The method: a person set the goal. Claude Code started each Junie run, played the result in a real browser, and turned each fault it saw into the next prompt.
-Junie wrote all of the code of both updates. The tests did not catch the most important faults. Looking at the screen did.
+Junie wrote all of the code of the three updates. The tests did not catch the most important faults. Looking at the screen did.
 
 ## Tool
 
 - JetBrains Junie CLI 26.12.2 (build 4327.12), on macOS, signed in with a JetBrains account.
 - Model: `junie-lite` (the free model), chosen with `--model junie-lite`. No API key, no paid credits.
 - Each run was one command, with no person at the prompt: `junie --model junie-lite --task "<prompt>"`, in the folder `cloud9-booth`.
-- Junie wrote all of the code of both updates and of the fix after them. Claude (in Claude Code) started the runs, tested the result in a browser, read the code and wrote prompts 2 to 10.
+- Junie wrote all of the code of the three updates and of the fix. Claude (in Claude Code) started the runs, tested the result in a browser, read the code and wrote every prompt after the first.
   The base game was built earlier (8 December) in Claude Code, not with a JetBrains tool.
 
 ## What the update does
