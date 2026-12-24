@@ -14,6 +14,7 @@ mkdirSync(OUT, { recursive: true });
 const root = new URL('..', import.meta.url).pathname;
 
 const server = spawn(process.execPath, ['tools/serve.mjs', String(PORT)], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
+process.on('exit', () => server.kill());
 await new Promise((resolve) => server.stdout.once('data', resolve));
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -77,6 +78,16 @@ async function playRun({ initials, pick = 0, pictures = false }) {
 
 // 1. The start screen, empty.
 await game.waitForSelector('[data-go]');
+const rulePage = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+await rulePage.goto(BASE + '/');
+await rulePage.waitForSelector('.start');
+const ruleLineCounts = await rulePage.locator('.how div').evaluateAll((rules) => rules.map((rule) => {
+  const range = document.createRange();
+  range.selectNodeContents(rule.childNodes[1]);
+  return range.getClientRects().length;
+}));
+assert.deepEqual(ruleLineCounts, [1, 1, 1], `rules wrap at 1920 x 1080: ${ruleLineCounts}`);
+await rulePage.close();
 const attractStarted = Date.now();
 await shot(game, 'start-empty');
 await until(async () => (await state())?.mode === 'replay', 20000);
@@ -154,6 +165,204 @@ await game.reload();
 const fieldB = await game.evaluate(async () => { document.querySelector('[data-go]').click(); await new Promise((r) => setTimeout(r, 100)); return JSON.stringify(window.booth.targets()); });
 assert.equal(fieldA, fieldB);
 console.log('same field after a reload: yes');
+
+const emptyTallContext = await browser.newContext({ viewport: { width: 1080, height: 1920 }, hasTouch: true });
+const emptyTallPage = await emptyTallContext.newPage();
+await emptyTallPage.goto(BASE + '/');
+await emptyTallPage.waitForSelector('.start');
+const emptyTallGroup = await emptyTallPage.locator('.start').evaluate((screen) => {
+  const visible = [...screen.children].filter((element) => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden');
+  return { height: visible.at(-1).getBoundingClientRect().bottom - visible[0].getBoundingClientRect().top, viewportHeight: innerHeight };
+});
+assert.ok(emptyTallGroup.height >= emptyTallGroup.viewportHeight * 0.55, `empty tall start group uses ${emptyTallGroup.height}px of ${emptyTallGroup.viewportHeight}px`);
+await emptyTallContext.close();
+
+const smallTouchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+await smallTouchContext.addInitScript(() => {
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const scores = Array.from({ length: 10 }, (_, index) => ({ name: `P${String(index + 1).padStart(2, '0')}`, score: 900 - index, at: Date.now() - index }));
+  localStorage.setItem(`booth:scores:${day}`, JSON.stringify(scores));
+});
+const smallTouchGame = await smallTouchContext.newPage();
+await smallTouchGame.goto(BASE + '/');
+await smallTouchGame.waitForSelector('.start .board li');
+assert.equal(await smallTouchGame.locator('.start .board li').count(), 10);
+assert.ok(await smallTouchGame.evaluate(() => document.documentElement.scrollHeight > innerHeight), '390 x 844 start screen with ten scores should be scrollable');
+const smallTouchCdp = await smallTouchContext.newCDPSession(smallTouchGame);
+let smallTouchId = 1;
+async function smallTouchSwipe(from, to) {
+  const id = smallTouchId++;
+  const dispatch = (type, x, y) => smallTouchCdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: type === 'touchEnd' ? [] : [{ id, x, y, radiusX: 2, radiusY: 2, force: 1 }],
+  });
+  await dispatch('touchStart', from.x, from.y);
+  for (let step = 1; step <= 16; step += 1) {
+    const progress = step / 16;
+    await dispatch('touchMove', from.x + (to.x - from.x) * progress, from.y + (to.y - from.y) * progress);
+    await wait(12);
+  }
+  await dispatch('touchEnd');
+}
+const startBox = await smallTouchGame.locator('.start').boundingBox();
+await smallTouchSwipe({ x: 195, y: Math.min(800, startBox.y + startBox.height - 20) }, { x: 195, y: 180 });
+await until(async () => smallTouchGame.evaluate(() => scrollY > 0), 3000);
+console.log('390 x 844 touch swipe: start screen scrolls');
+await smallTouchGame.evaluate(() => window.scrollTo(0, 0));
+await smallTouchGame.locator('[data-go]').click();
+await smallTouchGame.waitForSelector('.game');
+const smallCanvas = await smallTouchGame.locator('canvas').boundingBox();
+await smallTouchSwipe({ x: smallCanvas.x + smallCanvas.width / 2, y: smallCanvas.y + smallCanvas.height * .85 }, { x: smallCanvas.x + smallCanvas.width / 2, y: smallCanvas.y + smallCanvas.height * .15 });
+assert.equal(await smallTouchGame.evaluate(() => scrollY), 0, '390 x 844 touch swipe on canvas scrolled during play');
+assert.equal(await smallTouchGame.locator('.game').evaluate((game) => getComputedStyle(game).touchAction), 'none');
+console.log('390 x 844 touch swipe: canvas does not scroll during play');
+await smallTouchContext.close();
+
+// 7. A tall touch screen: replay, game, upgrades, initials, and ten leaderboard rows all fit without scrolling.
+const touchContext = await browser.newContext({ viewport: { width: 1080, height: 1920 }, hasTouch: true });
+await touchContext.addInitScript(() => {
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const scores = Array.from({ length: 9 }, (_, index) => ({ name: `P${String(index + 1).padStart(2, '0')}`, score: 900 - index, at: Date.now() - index }));
+  localStorage.setItem(`booth:scores:${day}`, JSON.stringify(scores));
+});
+const touchGame = await touchContext.newPage();
+touchGame.on('pageerror', (error) => errors.push(String(error)));
+touchGame.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+await touchGame.goto(BASE + '/');
+const touchCdp = await touchContext.newCDPSession(touchGame);
+const emitTouch = (type, points = []) => touchCdp.send('Input.dispatchTouchEvent', {
+  type,
+  touchPoints: points.map(({ id, x, y }) => ({ id, x, y, radiusX: 2, radiusY: 2, force: 1 })),
+});
+let nextTouchId = 20;
+const touchState = () => touchGame.evaluate(() => window.booth.state());
+async function assertTallScreen(name) {
+  const layout = await touchGame.evaluate(() => {
+    const app = document.querySelector('#app');
+    const active = app.querySelector('.screen') ?? app.querySelector('.game');
+    const rect = active.getBoundingClientRect();
+    const canvas = active.querySelector('canvas');
+    return {
+      viewportHeight: innerHeight,
+      documentHeight: document.documentElement.scrollHeight,
+      bodyHeight: document.body.scrollHeight,
+      scrollY,
+      activeHeight: rect.height,
+      activeClientHeight: active.clientHeight,
+      activeScrollHeight: active.scrollHeight,
+      canvasHeight: canvas?.getBoundingClientRect().height ?? 0,
+      buttonHeights: [...active.querySelectorAll('button')]
+        .filter((button) => button.getClientRects().length > 0)
+        .map((button) => button.getBoundingClientRect().height),
+      gameTouchAction: active.matches('.game') ? getComputedStyle(active).touchAction : null,
+      gameChildTouchActions: [...active.querySelectorAll('*')].map((element) => getComputedStyle(element).touchAction),
+      touchAction: getComputedStyle(document.body).touchAction,
+      htmlOverscroll: getComputedStyle(document.documentElement).overscrollBehavior,
+      userSelect: getComputedStyle(document.body).userSelect,
+    };
+  });
+  assert.ok(layout.documentHeight <= layout.viewportHeight + 1, `${name}: document scrolls (${layout.documentHeight}/${layout.viewportHeight})`);
+  assert.ok(layout.bodyHeight <= layout.viewportHeight + 1, `${name}: body scrolls (${layout.bodyHeight}/${layout.viewportHeight})`);
+  assert.equal(layout.scrollY, 0, `${name}: page moved vertically`);
+  assert.ok(layout.activeHeight >= layout.viewportHeight * 0.95, `${name}: screen only uses ${layout.activeHeight}px of ${layout.viewportHeight}px`);
+  assert.ok(layout.activeScrollHeight <= layout.activeClientHeight + 1, `${name}: screen content overflows (${layout.activeScrollHeight}/${layout.activeClientHeight})`);
+  if (layout.canvasHeight) assert.ok(layout.canvasHeight >= layout.viewportHeight * 0.7, `${name}: field is only ${layout.canvasHeight}px high`);
+  assert.ok(layout.buttonHeights.every((height) => height >= 100), `${name}: a button is below the 100px touch-target minimum`);
+  assert.equal(layout.touchAction, 'pan-y', `${name}: body must allow vertical scrolling`);
+  assert.equal(layout.htmlOverscroll, 'none', `${name}: html overscroll is not disabled`);
+  if (layout.gameTouchAction) assert.equal(layout.gameTouchAction, 'none', `${name}: game touch actions are not disabled`);
+  if (layout.gameTouchAction !== null) assert.ok(layout.gameChildTouchActions.every((action) => action === 'none'), `${name}: a game element allows touch gestures`);
+  assert.equal(layout.userSelect, 'none', `${name}: page text can be selected`);
+  console.log(`touch layout ${name}: ${Math.round(layout.activeHeight)}px high, no scroll`);
+}
+async function touchTapAt(x, y) {
+  const id = nextTouchId++;
+  await emitTouch('touchStart', [{ id, x, y }]);
+  await emitTouch('touchEnd');
+}
+async function touchTap(selector) {
+  const box = await touchGame.locator(selector).first().boundingBox();
+  assert.ok(box, `no touch target: ${selector}`);
+  await touchTapAt(box.x + box.width / 2, box.y + box.height / 2);
+  await wait(80);
+}
+async function touchTargets() {
+  const points = await touchGame.evaluate(() => window.booth.targets());
+  const box = await touchGame.locator('canvas').boundingBox();
+  return points.map((point) => ({ x: box.x + point.x * box.width, y: box.y + point.y * box.height }));
+}
+async function touchLine(points) {
+  const id = nextTouchId++;
+  const [first, ...rest] = points;
+  await emitTouch('touchStart', [{ id, ...first }]);
+  let previous = first;
+  for (const point of rest) {
+    for (let step = 1; step <= 8; step += 1) {
+      const share = step / 8;
+      await emitTouch('touchMove', [{ id, x: previous.x + (point.x - previous.x) * share, y: previous.y + (point.y - previous.y) * share }]);
+    }
+    previous = point;
+  }
+  await emitTouch('touchEnd');
+}
+
+await until(async () => (await touchState())?.mode === 'replay', 20000);
+await assertTallScreen('replay');
+await touchTapAt(540, 960);
+await touchGame.waitForSelector('.start');
+await assertTallScreen('start with nine scores');
+assert.equal(await touchGame.locator('.start .board li').count(), 9);
+await touchTap('[data-go]');
+await assertTallScreen('game aim');
+
+// A secondary contact may not bend the first finger's line, and cancelling the owner discards that line.
+const targets = await touchTargets();
+const ownerId = nextTouchId++;
+const secondId = nextTouchId++;
+await emitTouch('touchStart', [{ id: ownerId, ...targets[0] }]);
+await emitTouch('touchMove', [{ id: ownerId, ...targets[1] }]);
+const ownedPath = (await touchState()).path;
+assert.ok(ownedPath.length > 1, 'first touch did not draw a line');
+await emitTouch('touchStart', [{ id: secondId, ...(targets[2] ?? targets[0]) }]);
+await emitTouch('touchMove', [{ id: secondId, x: targets[0].x, y: targets.at(-1).y }]);
+assert.deepEqual((await touchState()).path, ownedPath, 'second finger changed the active line');
+await emitTouch('touchEnd', [{ id: secondId, x: targets[0].x, y: targets.at(-1).y }]);
+assert.deepEqual((await touchState()).path, ownedPath, 'lifting the second finger changed the active line');
+await emitTouch('touchCancel');
+assert.deepEqual((await touchState()).path, [], 'pointercancel kept the cancelled line');
+assert.equal((await touchState()).mode, 'aim');
+
+const checkedGameModes = new Set(['aim']);
+let lastGameMode = 'aim';
+const touchRunStarted = Date.now();
+for (;;) {
+  const now = await touchState();
+  if (!now) break;
+  if (now.mode !== lastGameMode) {
+    lastGameMode = now.mode;
+    if (!checkedGameModes.has(now.mode)) { await assertTallScreen(`game ${now.mode}`); checkedGameModes.add(now.mode); }
+  }
+  if (now.mode === 'aim') await touchLine(await touchTargets());
+  else if (now.mode === 'shop') await touchTap('[data-up]');
+  else if (now.mode === 'done') break;
+  if (Date.now() - touchRunStarted > 180000) throw new Error('touch run took longer than 180 seconds');
+  await wait(60);
+}
+await touchGame.waitForSelector('.initials', { timeout: 30000 });
+await assertTallScreen('initials');
+for (const letter of 'TOU') await touchTap(`[data-key="${letter}"]`);
+await touchTap('[data-ok]');
+await touchGame.waitForSelector('.result');
+await assertTallScreen('result with ten scores');
+assert.equal(await touchGame.locator('.result .board li').count(), 10);
+console.log(`touch-only full run and initials saved in ${((Date.now() - touchRunStarted) / 1000).toFixed(1)} s`);
+await touchTap('[data-next]');
+await touchGame.waitForSelector('.start');
+await assertTallScreen('start with ten scores');
+assert.equal(await touchGame.locator('.start .board li').count(), 10);
+await touchContext.close();
 
 assert.deepEqual(errors, []);
 console.log('no page errors');

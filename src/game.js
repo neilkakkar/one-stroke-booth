@@ -5,7 +5,7 @@ import { BOOTH, levelRand, offersFor } from './booth.js';
 import { replayLines } from './replay.js';
 
 const COLOR = { orb: '#7dd3fc', gold: '#fbbf24', bomb: '#fb7185', mult: '#c4b5fd', skull: '#ef4444', line: '#ffffff', ink: '#38bdf8' };
-const HINTS = ['Draw one line through the dots. Let go. Watch the spark.', 'A purple ring multiplies all that the line hits after it.', 'A skull cuts your line. A bomb blast destroys skulls.'];
+const HINTS = ['Draw with a finger or a mouse. Let go.', 'A purple ring multiplies all that the line hits after it.', 'A skull cuts your line. A bomb blast destroys skulls.'];
 
 /**
  * Starts one run. `onDone(total, detail)` gets the score at the end. `onActivity()` is called at each touch, for the idle clock.
@@ -33,6 +33,7 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   let mode = replay ? 'replay' : 'aim';
   let path = [];
   let drawing = false;
+  let activePointerId = null;
   let run = null;
   const taken = [];
   const fieldScores = [];
@@ -51,8 +52,9 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   if (replay) replayData = replayLines(day, replay.lines);
 
   function resize() {
-    const width = Math.min(root.clientWidth - 8, 900);
-    const room = Math.max(260, window.innerHeight - (replay ? 250 : 190));
+    const largePortrait = window.innerWidth >= 900 && window.innerHeight > window.innerWidth;
+    const width = Math.min(root.clientWidth - 8, largePortrait ? 1200 : 900);
+    const room = Math.max(260, window.innerHeight - (replay ? (largePortrait ? 330 : 250) : (largePortrait ? 280 : 190)));
     scale = Math.min(width / FIELD.w, room / FIELD.h);
     const ratio = window.devicePixelRatio || 1;
     canvas.style.width = `${FIELD.w * scale}px`;
@@ -139,9 +141,7 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     return line[line.length - 1];
   }
 
-  function release() {
-    if (!drawing) return;
-    drawing = false;
+  function commitLine() {
     if (mode !== 'aim') return;
     path = trimPath(path, stats.ink);
     if (pathLength(path) < 24) { path = []; return; }
@@ -156,10 +156,28 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     hud();
   }
 
+  function release(event) {
+    if (event.pointerId !== activePointerId) return;
+    drawing = false;
+    activePointerId = null;
+    commitLine();
+  }
+
+  function cancel(event) {
+    if (event.pointerId !== activePointerId) return;
+    drawing = false;
+    activePointerId = null;
+    path = [];
+  }
+
   /** The aim clock ran out: the line is lost. A line that is half drawn still fires, so a slow hand is not punished twice. */
   function timeUp() {
-    if (drawing && pathLength(path) >= 24) { release(); return; }
+    const pointerId = activePointerId;
+    const finishDrawnLine = drawing && pathLength(path) >= 24;
     drawing = false;
+    activePointerId = null;
+    if (pointerId !== null && canvas.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (finishDrawnLine) { commitLine(); return; }
     path = [];
     strokesLeft -= 1;
     float(FIELD.w / 2, FIELD.h / 2, 'too slow: line lost', COLOR.bomb, 16);
@@ -408,9 +426,18 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   }
 
   const toField = (event) => { const box = canvas.getBoundingClientRect(); return { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale }; };
-  const down = (event) => { onActivity(); if (mode !== 'aim') return; event.preventDefault(); effectSound('click'); drawing = true; path = [toField(event)]; canvas.setPointerCapture?.(event.pointerId); };
+  const down = (event) => {
+    if (mode !== 'aim' || activePointerId !== null) return;
+    onActivity();
+    event.preventDefault();
+    effectSound('click');
+    activePointerId = event.pointerId;
+    drawing = true;
+    path = [toField(event)];
+    canvas.setPointerCapture?.(event.pointerId);
+  };
   const move = (event) => {
-    if (!drawing || mode !== 'aim') return;
+    if (!drawing || event.pointerId !== activePointerId || mode !== 'aim') return;
     onActivity();
     const point = toField(event);
     const tail = path[path.length - 1];
@@ -420,7 +447,8 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('pointercancel', cancel);
+  canvas.addEventListener('lostpointercapture', cancel);
   window.addEventListener('resize', resize);
 
   function unmount() { alive = false; cancelAnimationFrame(frame); clearInterval(pickTimer); clearTimeout(replayTimer); window.removeEventListener('resize', resize); }
@@ -447,5 +475,5 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     return order.length > 1 ? order : [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.9 }];
   }
 
-  return { unmount, targets, state: () => ({ mode: replay ? 'replay' : mode, level, total, fields: [...fieldScores], strokesLeft, aimLeft, taken: [...taken] }) };
+  return { unmount, targets, state: () => ({ mode: replay ? 'replay' : mode, level, total, fields: [...fieldScores], strokesLeft, aimLeft, taken: [...taken], path: path.map(({ x, y }) => ({ x, y })) }) };
 }

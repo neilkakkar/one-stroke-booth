@@ -1,7 +1,7 @@
 # One Stroke: booth run
 
 A mini game for an esports booth. Plan one line, let go, and watch a spark run it and set off all that it passes.
-One run is three fields, three lines each, with one upgrade between fields. It takes about two minutes and needs only a mouse.
+One run is three fields, three lines each, with one upgrade between fields. It takes about two minutes and needs a touch screen or a mouse.
 
 - **Same fields for everyone today.** The fields and the upgrade offers come from the date, so the board is fair and the queue learns by watching the player before them.
 - **Clocks keep the line moving.** 12 seconds to start each line, 8 seconds to take an upgrade. A run cannot take more than about 2.5 minutes.
@@ -26,12 +26,13 @@ For a booth, run the browser in full-screen or kiosk mode.
 node --test test/*.test.js
 ```
 
-`tools/e2e.mjs` plays the booth in a real browser with Playwright: the aim clock, the walk-away reset, two full runs, the live board in a second tab, the score-screen reset, and the same field after a reload. It also saves the pictures in `media/`.
+`tools/e2e.mjs` plays the booth in a real browser with Playwright: the attract mode, the aim clock, the walk-away reset, two full runs, the live board in a second tab, the score-screen reset, and the same field after a reload. It also saves the pictures in `media/`.
 
 ## Files
 
 - `src/logic.js`: the rules of One Stroke (no drawing code).
 - `src/booth.js`: the booth rules: the day's seed, the clocks, the initials, the leaderboard order.
 - `src/game.js`: the play screen (canvas).
-- `src/app.js`: start screen → run → initials → score screen.
+- `src/replay.js`: the attract mode: rebuilds field 1 and replays saved lines, or makes the demo of the day.
+- `src/app.js`: start screen → run → initials → score screen, and the attract mode after 15 seconds with no input.
 - `src/board.js`: the leaderboard for the second monitor.

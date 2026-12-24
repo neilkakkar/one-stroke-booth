@@ -33,7 +33,7 @@ function start() {
     <p class="label">Booth run · ${BOOTH.levels} fields · about 2 minutes</p>
     <h1>One Stroke</h1>
     <p class="lede">Plan one line. Let go. A spark runs it and sets off all that it passes.</p>
-    <div class="how"><div><b>1</b>Draw through the dots</div><div><b>2</b>Purple rings multiply</div><div><b>3</b>Skulls cut the line</div></div>
+    <div class="how"><div><b>1</b>Draw by finger or mouse</div><div><b>2</b>Purple rings multiply</div><div><b>3</b>Skulls cut the line</div></div>
     <button class="primary huge" data-go>Play</button>
     <h2>Today's best</h2>
     ${topList(day)}
@@ -146,6 +146,7 @@ document.addEventListener('keydown', (event) => {
     start();
   } else if (app.querySelector('.start')) arm(BOOTH.attractSeconds, attract);
 }, true);
+document.addEventListener('contextmenu', (event) => { if (document.body.classList.contains('game-page')) event.preventDefault(); });
 
 start();
 // A test can read the state of the run.
