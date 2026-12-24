@@ -78,6 +78,11 @@ async function playRun({ initials, pick = 0, pictures = false }) {
 
 // 1. The start screen, empty.
 await game.waitForSelector('[data-go]');
+assert.deepEqual(await game.locator('.how div').evaluateAll((cards) => cards.map((card) => card.childNodes[1].textContent.trim())), [
+  'Draw one line',
+  'Skulls cut the line',
+  'Clear gold early: ×2',
+]);
 const rulePage = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 await rulePage.goto(BASE + '/');
 await rulePage.waitForSelector('.start');
@@ -380,6 +385,9 @@ let touchGoldTargets = false;
 let touchBonus = false;
 let touchBonusShop = false;
 let lastFieldOneScore = 0;
+const touchHintAimFields = new Set();
+const touchGoldHintFields = new Set();
+const isGoldHint = (hint) => /^\d+ gold left\. Finish with a line to spare: field ×2$/.test(hint);
 for (;;) {
   const now = await touchState();
   if (!now) break;
@@ -400,15 +408,28 @@ for (;;) {
   if (touchBonus && now.mode === 'shop') touchBonusShop = true;
   if (now.mode === 'shop' || now.mode === 'done') assert.equal(await touchGame.locator('[data-hint]').innerText(), '', `hint was not empty in ${now.mode}`);
   if (now.mode === 'aim') {
+    touchHintAimFields.add(now.level);
+    const hint = await touchGame.locator('[data-hint]').innerText();
+    if (now.linesUsed === 0) assert.equal(isGoldHint(hint), false, `field ${now.level} showed the gold hint before its first line`);
+    if (now.linesUsed > 0 && now.strokesLeft >= 2 && now.goldLeft > 0) {
+      assert.equal(hint, `${now.goldLeft} gold left. Finish with a line to spare: field ×2`, `field ${now.level} gold hint did not match the live gold count`);
+      touchGoldHintFields.add(now.level);
+    }
+    if (now.strokesLeft === 1) assert.equal(isGoldHint(hint), false, `field ${now.level} showed the gold hint with one line left`);
     const points = await touchTargets();
     if (now.level === 1 && !touchGoldTargets) { assert.ok(points.length >= 5, 'window.booth.targets() did not provide the field gold'); touchGoldTargets = true; }
     if (now.level === 1) await touchDemoLine(touchDemo.lines.shift());
+    else if (now.level === 2 && now.linesUsed === 0) await touchDemoLine([{ x: 25, y: 0.5 }, { x: 0.5, y: 0.5 }]);
     else await touchLine(points);
   } else if (now.mode === 'shop') await touchTap('[data-up]');
   else if (now.mode === 'done') break;
   if (Date.now() - touchRunStarted > 180000) throw new Error('touch run took longer than 180 seconds');
   await wait(60);
 }
+assert.deepEqual([...touchHintAimFields].sort((a, b) => a - b), [1, 2, 3], 'touch run did not check aim hints in all three fields');
+const goldHintFields = [...touchGoldHintFields].sort((a, b) => a - b);
+console.log(`touch gold hint: seen in fields ${goldHintFields.join(', ')}`);
+assert.ok(touchGoldHintFields.has(2) || touchGoldHintFields.has(3), 'touch run never showed the gold hint in field 2 or 3');
 if (touchBonusExpected) {
   assert.ok(touchBonus, 'the touch run never showed the spare-line bonus');
   assert.ok(touchBonusShop, 'the touch run did not continue to the upgrade after the bonus');

@@ -300,13 +300,13 @@ followed by a second tap after 60 ms, cancelled, and with a second finger; and t
 
 # Third update: a bonus for a spare line (24 December 2026)
 
-Some fields do not need all three lines. A player who needs fewer lines should get a bonus, not a penalty. Same tool, model and method. Junie wrote the code in two runs.
+Some fields do not need all three lines. A player who needs fewer lines should get a bonus, not a penalty. Same tool, model and method. Junie wrote the code in four runs.
 
 ## What the update does
 
 - A field ends at once when all its gold is gone and at least one line is left. The score of that field is doubled, once. Small dots that are left do not matter.
 - The moment lasts 1.7 seconds: "ALL GOLD!", "1 line to spare", "FIELD ×2", and the score counts up.
-- After the first line of field 1, the hint says how many gold dots are left and what a spare line gives. The third card on the start screen says "Clear gold early: ×2".
+- After the first line of each field, while two lines are left, the hint says how many gold dots are left and what a spare line gives. The third card on the start screen says "Clear gold early: ×2".
 - The replay on the start screen shows the same bonus and the same points as the run. A line lost to the clock is not spare.
 
 ## Run 11: 14:32:33 to 14:37:41 UK (5 min 8 s)
@@ -396,3 +396,81 @@ no page errors
 More checks in a real browser, not part of the repo: the bonus at 1080 x 1920, 1920 x 1080 and 390 x 844 (field score 44, then 88, held for 0.8 s, then the upgrade); a saved run
 with a spare line replays with the same 88 points; with one line lost to the clock and the gold cleared by the last line there is no bonus, in the run and in the replay; a score
 saved before this update replays with its old number; the demo clears all gold with a line to spare on each of 60 days.
+
+## Run 13: 14:50:18 to 14:53:04 UK (2 min 46 s)
+
+After run 12, two things were still weak: the hint about the gold that is left was only in field 1, and the first card on the start screen took two lines on a kiosk.
+
+Prompt:
+
+> Two small changes to the booth game. Read setHint in src/game.js, start() in src/app.js and the touch run in tools/e2e.mjs first. Plain JavaScript, match the style, comments of one line at most.
+>
+> 1. src/game.js, setHint: the hint "3 gold left. Finish with a line to spare: field ×2" shows only in field 1. Show it in every field, by the same rule: at least one line of this field is used, at least two lines are left, and gold is left. Before the first line of a field, and with one line left, the field's own hint from HINTS shows, as now. During the bonus, the upgrade panel and the end of the run the hint stays empty.
+> 2. src/app.js: the first card on the start screen becomes "Draw one line" (it was "Draw by finger or mouse"). The other two cards and the hint of field 1 do not change.
+> 3. tools/e2e.mjs: assert the text of the three start cards. In the touch run, for each aim in each of the three fields, assert the hint: before the first line of a field it is not the gold hint; after a line, with two or more lines left, it is the gold hint with the real count of gold that is alive; with one line left it is not the gold hint. window.booth.state() has strokesLeft and level. If the check needs the count of gold that is alive or the lines of the field, add them to state(). Print one line that says in which fields the gold hint was seen, and assert that field 2 or field 3 is one of them. If the touch run would never have two lines left with gold left in field 2 or 3, make its first line in field 2 a short line that takes at most one gold. Keep every current check.
+>
+> Edit only src/game.js, src/app.js and tools/e2e.mjs. When you finish, run node --check on each changed file and node --test test/*.test.js. Do not run the e2e test and do not start a server or a browser: I do that.
+
+Junie changed `src/game.js`, `src/app.js` and `tools/e2e.mjs`. The browser test passed: the hint was seen in fields 1, 2 and 3.
+
+## Run 14: 14:53:25 to 14:55:53 UK (2 min 28 s)
+
+The bonus was correct, but on film it looked flat.
+
+Prompt:
+
+> The spare-line bonus moment works but looks flat: a black field, mid-size text, a few tiny sparks. Make it the biggest moment of the game. Read startBonus, burst, ring and the 'bonus' parts of the frame loop in src/game.js first. The rules, the points, the total time (1700 ms) and the step to the next screen do not change, in the run and in the replay. Plain JavaScript, match the style, comments of one line at most. Move the drawing of the moment into its own function drawBonus(now).
+>
+> THE FIELD is 360 x 520 units. Time t is ms since bonus.started.
+> 1. Cover: dark navy #0d1120 at 0.85, not black. Draw it larger than the field on each side (20 units), so that a shake shows no bare edge. Over it, a soft gold glow: a radial gradient from the middle (180, 280), gold at about 0.28 in the centre to 0 at 230 units. It fades in with the ×2 and does not flicker.
+> 2. t = 0: "ALL GOLD!" (900 40px, gold) at y 130, with a quick pop from 0.7 to 1 in 150 ms. A first burst from the middle and the ring, as now.
+> 3. t = 150: "1 line to spare" (800 22px, white) at y 178, fades in within 100 ms.
+> 4. t = 350 to 600: "FIELD ×2" pops in at y 262, about twice as large as now: find the font size at which its measured width is 80% of the field width (measure once with measureText, weight 900). Its scale goes from 0.3 to about 1.15 and back to 1 (ease-out-back), its centre fixed. At the overshoot the text must still be inside the field: 80% x 1.15 = 92%.
+> 5. When ×2 lands (t = 500), once: fx.shake = 8 and a rising tone. No shake with prefers-reduced-motion: reduce (window.matchMedia).
+> 6. The field score (900 56px, white) at y 350 shows the old value from t = 350, counts up from t = 500 to t = 1000 (ease-out), and at t = 1000, once, lands: a second gold burst and a second ring from (180, 350), a short pop of the number to 1.15 and back in 150 ms, and the higher tone. The HUD score counts up in the same time. The final numbers hold until 1700 ms. A score of up to 6 characters (for example "12,480") must fit in the width: make the font smaller if it is wider than 85% of the field.
+> 7. Sparks of both bursts are 2 to 3 times larger than now (about 4 to 9 units) and fill the field. Give burst() a size parameter with the present size as the default, so that all other bursts look the same. The text stays on top and readable: keep the dark outline.
+> 8. Nothing may flash or switch between bright and dark more than 3 times a second. Each one-time step (land, second burst) must happen once, also when a slow frame jumps over its time. Unmount must leave nothing that acts later.
+>
+> Edit only src/game.js. When you finish, run: node --check src/game.js && node --test test/*.test.js. Do not run the e2e test and do not start a server or a browser: I do that.
+
+Junie changed `src/game.js` only.
+
+## Final tests (by Claude, after run 14)
+
+`node --test test/*.test.js`: 18 tests, 18 pass, 0 fail.
+
+`node tools/e2e.mjs`:
+
+```
+attract mode: started after 14.8 s
+attract mode: click returns to start
+aim clock: 12.0 s
+walked away: back to the start screen 25.4 s after the last touch
+run 1: 20 s · ACE · 567 POINTS
+saved field 1 replay lines: 3
+run 2: 19 s · BOB · 439 POINTS
+board: 1 ACE 567 | 2 BOB 439
+score screen: back to start after 18.9 s
+attract replay: ACE field 1 · 71 points
+same field after a reload: yes
+390 x 844 touch swipe: start screen scrolls
+390 x 844 touch swipe: canvas does not scroll during play
+attract mode: replay-ending touch does not start a run; next touch starts
+touch layout replay: 1872px high, no scroll
+touch layout start with nine scores: 1872px high, no scroll
+touch layout game aim: 1872px high, no scroll
+touch layout game run: 1872px high, no scroll
+touch layout game tally: 1872px high, no scroll
+touch layout game bonus: 1872px high, no scroll
+touch layout game shop: 1872px high, no scroll
+touch layout game done: 1872px high, no scroll
+touch gold hint: seen in fields 1, 2, 3
+touch layout initials: 1872px high, no scroll
+touch layout result with ten scores: 1872px high, no scroll
+touch-only full run and initials saved in 20.3 s
+touch layout start with ten scores: 1872px high, no scroll
+no page errors
+```
+
+More checks in a real browser, not part of the repo: 12 frames of the bonus at 1080 x 1920 and at 390 x 844, and one picture at 1920 x 1080, with nothing cut off and no text over other text;
+the moment lasts 1.7 s; the screen shakes when "FIELD ×2" lands, and not at all with reduced motion. The checks after run 12 on replays, a lost line and an old score gave the same results again.

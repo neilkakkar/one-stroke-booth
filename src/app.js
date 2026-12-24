@@ -35,7 +35,7 @@ function start() {
     <p class="label">Booth run · ${BOOTH.levels} fields · about 2 minutes</p>
     <h1>One Stroke</h1>
     <p class="lede">Plan one line. Let go. A spark runs it and sets off all that it passes.</p>
-    <div class="how"><div><b>1</b>Draw by finger or mouse</div><div><b>2</b>Skulls cut the line</div><div><b>3</b>Clear gold early: ×2</div></div>
+    <div class="how"><div><b>1</b>Draw one line</div><div><b>2</b>Skulls cut the line</div><div><b>3</b>Clear gold early: ×2</div></div>
     <button class="primary huge" data-go>Play</button>
     <h2>Today's best</h2>
     ${topList(day)}

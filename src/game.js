@@ -22,6 +22,8 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   const $ = (name) => root.querySelector(`[data-${name}]`);
   const canvas = root.querySelector('canvas');
   const ctx = canvas.getContext('2d');
+  ctx.font = '900 100px system-ui';
+  const fieldBonusFontSize = 100 * (FIELD.w * 0.8) / ctx.measureText('FIELD ×2').width;
   const overlay = $('overlay');
   let scale = 1;
   let stats = baseStats();
@@ -75,7 +77,7 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   function setHint() {
     if (mode === 'bonus' || mode === 'shop' || mode === 'done') { $('hint').textContent = ''; return; }
     const gold = items.filter((item) => item.alive && item.kind === 'gold').length;
-    const canSpare = level === 1 && strokesLeft < stats.strokes && strokesLeft >= 2 && gold > 0;
+    const canSpare = strokesLeft < stats.strokes && strokesLeft >= 2 && gold > 0;
     $('hint').textContent = canSpare ? `${gold} gold left. Finish with a line to spare: field ×2` : HINTS[level - 1] ?? '';
   }
 
@@ -99,11 +101,11 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
   }
 
   // ---- Effects. ----
-  const burst = (x, y, color, count = 8, speed = 70) => {
+  const burst = (x, y, color, count = 8, speed = 70, size = 1) => {
     for (let index = 0; index < count; index += 1) {
       const angle = Math.random() * Math.PI * 2;
       const pace = speed * (0.4 + Math.random());
-      fx.particles.push({ x, y, vx: Math.cos(angle) * pace, vy: Math.sin(angle) * pace, life: 0.5 + Math.random() * 0.3, color, size: 1.5 + Math.random() * 2 });
+      fx.particles.push({ x, y, vx: Math.cos(angle) * pace, vy: Math.sin(angle) * pace, life: 0.5 + Math.random() * 0.3, color, size: (1.5 + Math.random() * 2) * size });
     }
   };
   const float = (x, y, text, color, size = 12) => fx.texts.push({ x, y, text, color, size, life: 0.9 });
@@ -233,12 +235,13 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     fieldScores[level - 1] += points;
     shownTotal = from;
     strokesLeft = spare;
-    bonus = { started: performance.now(), countDuration: 900, duration: 1700, from, to: total, fromField, toField: fieldScores[level - 1], spare, replaying };
+    bonus = { started: performance.now(), duration: 1700, from, to: total, fromField, toField: fieldScores[level - 1], spare, replaying, landed: false, scored: false };
     mode = 'bonus';
     setHint();
     fx.texts = [];
     fx.rings = [];
-    burst(FIELD.w / 2, FIELD.h / 2, COLOR.gold, 90, 420);
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) fx.shake = 0;
+    burst(FIELD.w / 2, FIELD.h / 2, COLOR.gold, 90, 420, 2.5);
     ring(FIELD.w / 2, FIELD.h / 2, 170, COLOR.gold);
     effectSound('tone', 520, 0.22, 'sine', 0.08);
     effectSound('tone', 780, 0.3, 'sine', 0.07, 0.16);
@@ -381,6 +384,80 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     ctx.restore();
   }
 
+  function drawEffects(step) {
+    for (const item of fx.rings) { item.life -= step; item.r += (item.max - item.r) * Math.min(1, step * 12); ctx.globalAlpha = Math.max(0, item.life / 0.45); ctx.strokeStyle = item.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(item.x, item.y, item.r, 0, Math.PI * 2); ctx.stroke(); }
+    for (const item of fx.particles) { item.life -= step; item.x += item.vx * step; item.y += item.vy * step; item.vx *= 0.94; item.vy *= 0.94; ctx.globalAlpha = Math.max(0, item.life * 2); ctx.fillStyle = item.color; ctx.fillRect(item.x - item.size / 2, item.y - item.size / 2, item.size, item.size); }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const item of fx.texts) { item.life -= step; item.y -= 26 * step; ctx.globalAlpha = Math.max(0, Math.min(1, item.life * 2)); ctx.font = `800 ${item.size}px system-ui`; ctx.lineWidth = 3; ctx.strokeStyle = '#0d1120'; ctx.strokeText(item.text, item.x, item.y); ctx.fillStyle = item.color; ctx.fillText(item.text, item.x, item.y); }
+    ctx.globalAlpha = 1;
+    fx.rings = fx.rings.filter((item) => item.life > 0);
+    fx.particles = fx.particles.filter((item) => item.life > 0);
+    fx.texts = fx.texts.filter((item) => item.life > 0);
+  }
+
+  function drawBonus(now, step) {
+    const elapsed = now - bonus.started;
+    const center = FIELD.w / 2;
+    const clamp = (value) => Math.max(0, Math.min(1, value));
+    const easeOut = (value) => 1 - (1 - value) ** 3;
+    const back = (value) => { const curve = 2.7; return 1 + (curve + 1) * (value - 1) ** 3 + curve * (value - 1) ** 2; };
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(13,17,32,.85)';
+    ctx.fillRect(-20, -20, FIELD.w + 40, FIELD.h + 40);
+    const glowAlpha = clamp((elapsed - 350) / 150);
+    if (glowAlpha > 0) {
+      const glow = ctx.createRadialGradient(center, 280, 0, center, 280, 230);
+      glow.addColorStop(0, 'rgba(251,191,36,.28)');
+      glow.addColorStop(1, 'rgba(251,191,36,0)');
+      ctx.globalAlpha = glowAlpha;
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, FIELD.w, FIELD.h);
+      ctx.globalAlpha = 1;
+    }
+    drawEffects(step);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#0d1120';
+    const drawText = (text, y, font, color, scale = 1, alpha = 1) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(center, y);
+      ctx.scale(scale, scale);
+      ctx.font = font;
+      ctx.strokeText(text, 0, 0);
+      ctx.fillStyle = color;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    };
+
+    const titleScale = 0.7 + 0.3 * easeOut(clamp(elapsed / 150));
+    drawText('ALL GOLD!', 130, '900 40px system-ui', COLOR.gold, titleScale);
+    const spareText = `${bonus.spare} ${bonus.spare === 1 ? 'line' : 'lines'} to spare`;
+    drawText(spareText, 178, '800 22px system-ui', '#fff', 1, clamp((elapsed - 150) / 100));
+
+    if (elapsed >= 350) {
+      const fieldProgress = clamp((elapsed - 350) / 250);
+      const fieldScale = 0.3 + 0.7 * back(fieldProgress);
+      ctx.font = `900 ${fieldBonusFontSize}px system-ui`;
+      drawText('FIELD ×2', 262, `900 ${fieldBonusFontSize}px system-ui`, COLOR.gold, fieldScale);
+
+      const countProgress = clamp((elapsed - 500) / 500);
+      const countShare = 1 - (1 - countProgress) ** 3;
+      const fieldScore = Math.round(bonus.fromField + (bonus.toField - bonus.fromField) * countShare);
+      const scoreText = big(fieldScore);
+      ctx.font = '900 56px system-ui';
+      const scoreWidth = ctx.measureText(scoreText).width;
+      const scoreFontSize = scoreWidth > FIELD.w * 0.85 ? 56 * FIELD.w * 0.85 / scoreWidth : 56;
+      const popProgress = clamp((elapsed - 1000) / 150);
+      const scoreScale = 1 + 0.15 * Math.sin(Math.PI * popProgress);
+      drawText(scoreText, 350, `900 ${scoreFontSize}px system-ui`, '#fff', scoreScale);
+    }
+    ctx.restore();
+  }
+
   let last = performance.now();
   function loop(now) {
     if (!alive) return;
@@ -405,9 +482,21 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     }
     if (mode === 'bonus' && bonus) {
       const elapsed = now - bonus.started;
-      const share = Math.min(1, elapsed / bonus.countDuration);
-      shownTotal = Math.round(bonus.from + (bonus.to - bonus.from) * share);
+      const countProgress = Math.max(0, Math.min(1, (elapsed - 500) / 500));
+      const countShare = 1 - (1 - countProgress) ** 3;
+      shownTotal = Math.round(bonus.from + (bonus.to - bonus.from) * countShare);
       hud();
+      if (elapsed >= 500 && !bonus.landed) {
+        bonus.landed = true;
+        if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) fx.shake = 8;
+        effectSound('tone', 880, 0.22, 'sine', 0.09);
+      }
+      if (elapsed >= 1000 && !bonus.scored) {
+        bonus.scored = true;
+        burst(FIELD.w / 2, 350, COLOR.gold, 90, 420, 2.5);
+        ring(FIELD.w / 2, 350, 150, COLOR.gold);
+        effectSound('tone', 1040, 0.22, 'sine', 0.1);
+      }
       if (elapsed >= bonus.duration) {
         const replaying = bonus.replaying;
         bonus = null;
@@ -456,25 +545,8 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
       }
     }
 
-    if (mode === 'bonus') { ctx.fillStyle = 'rgba(0,0,0,.88)'; ctx.fillRect(0, 0, FIELD.w, FIELD.h); }
-    for (const item of fx.rings) { item.life -= step; item.r += (item.max - item.r) * Math.min(1, step * 12); ctx.globalAlpha = Math.max(0, item.life / 0.45); ctx.strokeStyle = item.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(item.x, item.y, item.r, 0, Math.PI * 2); ctx.stroke(); }
-    for (const item of fx.particles) { item.life -= step; item.x += item.vx * step; item.y += item.vy * step; item.vx *= 0.94; item.vy *= 0.94; ctx.globalAlpha = Math.max(0, item.life * 2); ctx.fillStyle = item.color; ctx.fillRect(item.x - item.size / 2, item.y - item.size / 2, item.size, item.size); }
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const item of fx.texts) { item.life -= step; item.y -= 26 * step; ctx.globalAlpha = Math.max(0, Math.min(1, item.life * 2)); ctx.font = `800 ${item.size}px system-ui`; ctx.lineWidth = 3; ctx.strokeStyle = '#0d1120'; ctx.strokeText(item.text, item.x, item.y); ctx.fillStyle = item.color; ctx.fillText(item.text, item.x, item.y); }
-    ctx.globalAlpha = 1;
-    fx.rings = fx.rings.filter((item) => item.life > 0);
-    fx.particles = fx.particles.filter((item) => item.life > 0);
-    fx.texts = fx.texts.filter((item) => item.life > 0);
-
-    if (mode === 'bonus' && bonus) {
-      const share = Math.min(1, (now - bonus.started) / bonus.countDuration);
-      const fieldScore = Math.round(bonus.fromField + (bonus.toField - bonus.fromField) * share);
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 5; ctx.strokeStyle = '#0d1120';
-      ctx.font = '900 34px system-ui'; ctx.strokeText('ALL GOLD!', FIELD.w / 2, 190); ctx.fillStyle = COLOR.gold; ctx.fillText('ALL GOLD!', FIELD.w / 2, 190);
-      ctx.font = '800 20px system-ui'; ctx.strokeText(`${bonus.spare} ${bonus.spare === 1 ? 'line' : 'lines'} to spare`, FIELD.w / 2, 238); ctx.fillStyle = '#fff'; ctx.fillText(`${bonus.spare} ${bonus.spare === 1 ? 'line' : 'lines'} to spare`, FIELD.w / 2, 238);
-      ctx.font = '900 32px system-ui'; ctx.strokeText('FIELD ×2', FIELD.w / 2, 294); ctx.fillStyle = COLOR.gold; ctx.fillText('FIELD ×2', FIELD.w / 2, 294);
-      ctx.font = '800 28px system-ui'; ctx.strokeText(big(fieldScore), FIELD.w / 2, 342); ctx.fillStyle = '#fff'; ctx.fillText(big(fieldScore), FIELD.w / 2, 342);
-    }
+    if (mode === 'bonus' && bonus) drawBonus(now, step);
+    else drawEffects(step);
 
     // The ink that is left, and the total of the line that runs.
     if (mode === 'aim') {
@@ -540,5 +612,5 @@ export function mount(root, { day, onDone, onActivity = () => {}, replay = null 
     return order.length > 1 ? order : [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.9 }];
   }
 
-  return { unmount, targets, state: () => ({ mode: replay ? 'replay' : mode, level, total, fields: [...fieldScores], strokesLeft, aimLeft, taken: [...taken], path: path.map(({ x, y }) => ({ x, y })) }) };
+  return { unmount, targets, state: () => ({ mode: replay ? 'replay' : mode, level, total, fields: [...fieldScores], strokesLeft, goldLeft: items.filter((item) => item.alive && item.kind === 'gold').length, linesUsed: fieldLines[level - 1].length, aimLeft, taken: [...taken], path: path.map(({ x, y }) => ({ x, y })) }) };
 }
